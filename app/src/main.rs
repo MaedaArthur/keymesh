@@ -23,6 +23,8 @@ use crate::config::Config;
 
 const TRAY: &str = "keymesh";
 const VOLUMES: [u32; 4] = [25, 50, 75, 100];
+/// Above this the delay is felt as lag: typically wireless headphones.
+const HIGH_LATENCY_MS: u128 = 60;
 
 /// What the capture thread touches on every key.
 struct Core {
@@ -86,12 +88,7 @@ fn main() {
                 .build(app)?;
 
             start_capture(app.handle().clone());
-            // The audio stream comes up asynchronously; show its state once it has.
-            let handle = app.handle().clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_secs(1));
-                refresh_menu(&handle);
-            });
+            watch_output(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -154,12 +151,44 @@ fn try_capture(app: &AppHandle) -> bool {
     }
 }
 
+/// The audio stream comes up asynchronously and the output can change
+/// (headphones plugged in): keep the menu's output line current.
+fn watch_output(app: AppHandle) {
+    thread::spawn(move || {
+        let mut shown = None;
+        loop {
+            thread::sleep(Duration::from_secs(2));
+            let engine = app.state::<AppState>().engine.clone();
+            let now = output_state(&engine).map(|(device, ms)| (device, ms / 5));
+            if now != shown {
+                if let Some((device, ms)) = output_state(&engine) {
+                    log::info!("output: {device}, {ms} ms delay");
+                }
+                shown = now;
+                refresh_menu(&app);
+            }
+        }
+    });
+}
+
+/// The output device and its delay in ms, once the stream is up.
+fn output_state(engine: &Engine) -> Option<(String, u128)> {
+    let Status::Running { device, .. } = engine.status() else { return None };
+    Some((device, engine.output_latency()?.as_millis()))
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let state = app.state::<AppState>();
     let config = state.config.lock().unwrap().clone();
     let pack_name = state.pack_name.lock().unwrap().clone();
 
     let mut notices: Vec<MenuItem<Wry>> = Vec::new();
+    if let Some((device, ms)) = output_state(&state.engine) {
+        notices.push(disabled(app, &format!("Output: {device} · {ms} ms delay"))?);
+        if ms > HIGH_LATENCY_MS {
+            notices.push(disabled(app, "⚠️ Wireless-headphone delay: speakers or a cable are instant")?);
+        }
+    }
     if !state.listening.load(Ordering::Relaxed) {
         notices.push(MenuItem::with_id(app, "permission", "⚠️ Allow keyboard access…", true, None::<&str>)?);
     }
@@ -286,8 +315,6 @@ fn reload(state: &AppState) {
         core.enabled = config.enabled;
         core.variation.set_config(config.variation.clone());
         core.pack.set_tone(config.tone.clone());
-        // Body settings live in the bank: hand the engine the rebuilt one.
-        state.engine.set_bank(core.pack.bank());
     }
     state.engine.set_volume(config.volume);
     *state.config_warnings.lock().unwrap() = warnings;

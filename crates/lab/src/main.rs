@@ -38,7 +38,7 @@ struct Args {
     /// Tone and variation settings, in the app's config.toml format.
     #[arg(long)]
     config: Option<PathBuf>,
-    /// Print what loading learned about the pack (body modes, calibration) and exit.
+    /// Print what loading learned about the pack (level calibration) and exit.
     #[arg(long)]
     analyze: bool,
 }
@@ -125,17 +125,10 @@ fn main() -> Result<()> {
 fn analyze(pack: &Path) -> Result<()> {
     let pack = SamplePack::from_dir(pack, ToneConfig::default(), 0)
         .with_context(|| format!("loading pack {}", pack.display()))?;
-    let report = pack.report();
-    println!("# {} — body {}", pack.name, if report.body_analyzed { "analyzed from the recordings" } else { "from pack.toml" });
-    for (group, db) in &report.calibration_db {
-        println!("# calibration {group}: {db:+.1} dB");
+    println!("{}: level calibration against generic", pack.name);
+    for (group, db) in &pack.report().calibration_db {
+        println!("  {group:<20} {db:+.1} dB");
     }
-    let body = pack.body();
-    println!("[body]\nmodes = [");
-    for m in &body.modes {
-        println!("    {{ freq = {:.1}, t60 = {:.3}, gain = {:.3} }},", m.freq, m.t60, m.gain);
-    }
-    println!("]\n# level {:.3}, reference peak {:.4}", body.level, body.reference);
     Ok(())
 }
 

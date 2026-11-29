@@ -35,14 +35,6 @@ impl Biquad {
         Self::normalized(b0, b1, b2, a0, a1, a2)
     }
 
-    /// Band-pass with 0 dB peak gain.
-    pub fn band_pass(rate: f32, freq: f32, q: f32) -> Self {
-        let w = 2.0 * PI * (freq / rate).min(0.49);
-        let (sin, cos) = w.sin_cos();
-        let alpha = sin / (2.0 * q);
-        Self::normalized(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
-    }
-
     pub fn high_pass(rate: f32, freq: f32) -> Self {
         let w = 2.0 * PI * (freq / rate).min(0.49);
         let (sin, cos) = w.sin_cos();

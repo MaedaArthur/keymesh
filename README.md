@@ -8,14 +8,14 @@ Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keym
 
 ## Status
 
-v0.2, macOS only. Menu bar app with one built-in switch (Cream, linear); more
+v0.2.1, macOS only. Menu bar app with one built-in switch (Cream, linear); more
 packs can go in `~/.config/keymesh/packs/<name>/`. Settings live in
 `~/.config/keymesh/config.toml`.
 
-Each stroke is a key **click** plus one **body** shared by the whole keyboard
-(a resonator learned from the recordings), so overlapping keys ring as one
-board. Near-simultaneous keys fuse, fast repeats of one key get lighter,
-clicks sit left or right like the keys do, and every sound fades in and out.
+Near-simultaneous keys fuse, fast repeats of one key get lighter, levels are
+calibrated across keys, sounds sit left or right like the keys do, and every
+sound fades in and out. The menu shows the output's delay and warns about
+wireless headphones (~200 ms on Bluetooth, which no app can remove).
 
 ## Run it
 
@@ -50,14 +50,14 @@ macOS key code).
 
 ```sh
 cargo run -p keymesh-lab -- --config ~/.config/keymesh/config.toml  # hear your settings
-cargo run -p keymesh-lab -- --pack packs/cream --analyze            # the learned body
+cargo run -p keymesh-lab -- --pack packs/cream --analyze            # level calibration
 ```
 
 ## Tuning
 
 Every rule (space boost, pause boost, burst softening, drift, tremor, release,
-fusion, same-key repeats) and the sound mapping (intensity, body tune/decay/
-level, key travel, stereo width) are in `config.toml`. Edit, then pick
+fusion, same-key repeats) and the sound mapping (intensity, fusion/repeat
+levels, stereo width) are in `config.toml`. Edit, then pick
 **Reload config**. Run with `RUST_LOG=keymesh=debug` to print each stroke's
 intensity.
 

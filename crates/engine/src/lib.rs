@@ -12,8 +12,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig, SupportedBufferSize};
 use keymesh_sound::{Mixer, SampleBank, VoiceSpec};
 
-/// Frames per callback we ask for: ~2.7 ms at 48 kHz.
-const TARGET_BUFFER: u32 = 128;
+/// Frames per callback we ask for: ~1.3 ms at 48 kHz.
+const TARGET_BUFFER: u32 = 64;
 const QUEUE: usize = 256;
 const VOICES: usize = 32;
 const SCRATCH: usize = 8192;
@@ -36,6 +36,8 @@ pub struct Engine {
     queue: Arc<Mutex<Option<rtrb::Producer<VoiceSpec>>>>,
     volume: Arc<AtomicU32>,
     status: Arc<Mutex<Status>>,
+    /// Output delay as the device reports it, in µs; 0 until known.
+    latency_us: Arc<AtomicU32>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -45,12 +47,28 @@ impl Engine {
         let queue = Arc::new(Mutex::new(None));
         let volume = Arc::new(AtomicU32::new(volume.to_bits()));
         let status = Arc::new(Mutex::new(Status::Starting));
-        let owner = Owner { bank, queue: queue.clone(), volume: volume.clone(), status: status.clone() };
+        let latency_us = Arc::new(AtomicU32::new(0));
+        let owner = Owner {
+            bank,
+            queue: queue.clone(),
+            volume: volume.clone(),
+            status: status.clone(),
+            latency_us: latency_us.clone(),
+        };
         let thread = thread::Builder::new()
             .name("keymesh-audio".into())
             .spawn(move || owner.run(rx))
             .expect("spawn audio thread");
-        Engine { control, queue, volume, status, thread: Some(thread) }
+        Engine { control, queue, volume, status, latency_us, thread: Some(thread) }
+    }
+
+    /// How long after we hand over a sample it reaches the ears: our buffer
+    /// plus what the device adds (Bluetooth headphones add ~200 ms).
+    pub fn output_latency(&self) -> Option<Duration> {
+        match self.latency_us.load(Ordering::Relaxed) {
+            0 => None,
+            us => Some(Duration::from_micros(us as u64)),
+        }
     }
 
     /// Queues a voice. Dropped silently if the stream isn't up or is saturated.
@@ -89,6 +107,7 @@ struct Owner {
     queue: Arc<Mutex<Option<rtrb::Producer<VoiceSpec>>>>,
     volume: Arc<AtomicU32>,
     status: Arc<Mutex<Status>>,
+    latency_us: Arc<AtomicU32>,
 }
 
 impl Owner {
@@ -120,6 +139,7 @@ impl Owner {
                         if stream.is_none() || broken.load(Ordering::Relaxed) {
                             break;
                         }
+                        self.follow_default_device();
                     }
                 }
             }
@@ -127,6 +147,18 @@ impl Owner {
                 *slot = None;
             }
             drop(stream);
+        }
+    }
+
+    /// The stream follows the default output on its own; keep its name current.
+    fn follow_default_device(&self) {
+        let Some(name) = default_device_name() else { return };
+        if let Ok(mut status) = self.status.lock()
+            && let Status::Running { device, .. } = &mut *status
+            && *device != name
+        {
+            log::info!("audio: now playing on {name}");
+            *device = name;
         }
     }
 
@@ -139,7 +171,7 @@ impl Owner {
     fn open(&self, broken: Arc<AtomicBool>) -> Result<(cpal::Stream, Status), String> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no output device")?;
-        let name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "output".into());
+        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "output".into());
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
 
         let buffer_frames = match supported.buffer_size() {
@@ -152,12 +184,14 @@ impl Owner {
             buffer_size: buffer_frames.map_or(BufferSize::Default, BufferSize::Fixed),
         };
 
+        self.latency_us.store(0, Ordering::Relaxed);
         let (producer, consumer) = rtrb::RingBuffer::new(QUEUE);
         let mixer = Mixer::new(self.bank.clone(), config.sample_rate, VOICES);
+        let shared = Shared { volume: self.volume.clone(), latency_us: self.latency_us.clone(), broken };
         let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, &config, mixer, consumer, self.volume.clone(), broken),
-            SampleFormat::I16 => build::<i16>(&device, &config, mixer, consumer, self.volume.clone(), broken),
-            SampleFormat::I32 => build::<i32>(&device, &config, mixer, consumer, self.volume.clone(), broken),
+            SampleFormat::F32 => build::<f32>(&device, &config, mixer, consumer, shared),
+            SampleFormat::I16 => build::<i16>(&device, &config, mixer, consumer, shared),
+            SampleFormat::I32 => build::<i32>(&device, &config, mixer, consumer, shared),
             other => return Err(format!("unsupported sample format {other}")),
         }?;
         stream.play().map_err(|e| e.to_string())?;
@@ -169,13 +203,24 @@ impl Owner {
     }
 }
 
+fn default_device_name() -> Option<String> {
+    let device = cpal::default_host().default_output_device()?;
+    device.description().ok().map(|d| d.name().to_string())
+}
+
+/// What the audio callback shares with the rest of the engine.
+struct Shared {
+    volume: Arc<AtomicU32>,
+    latency_us: Arc<AtomicU32>,
+    broken: Arc<AtomicBool>,
+}
+
 fn build<T>(
     device: &cpal::Device,
     config: &StreamConfig,
     mut mixer: Mixer,
     mut consumer: rtrb::Consumer<VoiceSpec>,
-    volume: Arc<AtomicU32>,
-    broken: Arc<AtomicBool>,
+    Shared { volume, latency_us, broken }: Shared,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -186,7 +231,10 @@ where
     device
         .build_output_stream::<T, _, _>(
             *config,
-            move |data: &mut [T], _| {
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let ts = info.timestamp();
+                let delay = ts.playback.duration_since(ts.callback).as_micros().min(u32::MAX as u128) as u32;
+                latency_us.store(delay.max(1), Ordering::Relaxed);
                 while let Ok(spec) = consumer.pop() {
                     mixer.start(&spec);
                 }

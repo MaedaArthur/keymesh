@@ -309,6 +309,30 @@ decay and 0.3 s. `keymesh-lab --pack <dir> --analyze` prints the result as a
   within ±1 dB; body energy bounded under a 200-key burst; a single stroke's
   tail decays below −60 dB; any overlap uses exactly one body.
 
+## v0.2.1 — shared body reverted, latency cut
+
+**The shared body is out.** Even after the glass fix, the user heard the
+packs as too different from v0.1 and too clicky ("muito estalo") — splitting
+each recording into a click plus a synthetic resonance changed the character
+of every switch. Each stroke plays its **whole recording** again. The body
+code stays in git history (`d6e8255`) as a starting point for synthesized
+switches. The travel noise layer is gone too.
+
+Kept from v0.2, since they don't change timbre: group level calibration,
+fusion and same-key repeat (now level/length only), gentle trim + 1 ms fade-in,
+a 15 ms fade at the end (recordings are cut while ringing), stereo by key
+position. Measured against v0.1 on isolated taps: brightness 0.178 vs 0.181
+(Cream), level within 0.6 dB, tail peakiness 32–39 dB vs 30–38 dB.
+
+**Latency.** Measured per output: Bluetooth headphones (WH-1000XM4) declare
+~215 ms, built-in speakers ~27 ms — the wireless link dominates and no
+software fixes it. On our side, key event → sound peak went from 8–15 ms
+(v0.2) to ~2 ms plus a ~1.4 ms buffer: lead-in capped at 2 ms (Topre's
+~35 ms lead-in is gone), no travel delay, 64-frame buffer. The menu shows the
+output and its delay (`playback − callback` from cpal: buffer + device latency
++ safety offset; it doesn't include CoreAudio's stream latency, ~14 ms on
+built-in speakers) and warns above 60 ms.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary
