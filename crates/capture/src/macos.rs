@@ -74,6 +74,25 @@ impl Tap {
     }
 }
 
+/// Whether the modifier with this key code is down, from the event's flags:
+/// the device-dependent bits tell left from right. `None` for keys whose flag
+/// doesn't follow the key (Caps Lock) or that aren't modifiers.
+fn modifier_down(code: u16, flags: u64) -> Option<bool> {
+    let mask: u64 = match code {
+        0x38 => 0x0000_0002, // left shift
+        0x3C => 0x0000_0004, // right shift
+        0x3B => 0x0000_0001, // left control
+        0x3E => 0x0000_2000, // right control
+        0x3A => 0x0000_0020, // left option
+        0x3D => 0x0000_0040, // right option
+        0x37 => 0x0000_0008, // left command
+        0x36 => 0x0000_0010, // right command
+        0x3F => 0x0080_0000, // fn
+        _ => return None,
+    };
+    Some(flags & mask != 0)
+}
+
 fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), CaptureError>>) {
     let origin = Instant::now();
     let state = Mutex::new((sink, HashSet::<u16>::new()));
@@ -87,14 +106,26 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
             let at = origin.elapsed();
             let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
             let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
+            let flags = event.get_flags().bits();
+            if matches!(etype, CGEventType::FlagsChanged) {
+                let source = event.get_integer_value_field(EventField::EVENT_SOURCE_STATE_ID);
+                log::debug!("capture: flags changed, key {code:#x}, flags {flags:#x}, source {source}");
+            }
             let Ok(mut guard) = state.lock() else { return CallbackResult::Keep };
             let (sink, held) = &mut *guard;
             let key = macos_key(code);
             let pressed = match etype {
                 CGEventType::KeyDown if !repeat && held.insert(code) => Some(true),
                 CGEventType::KeyUp if held.remove(&code) => Some(false),
-                // Modifiers only report "flags changed": toggle on what we hold.
-                CGEventType::FlagsChanged => Some(if held.remove(&code) { false } else { held.insert(code) }),
+                // Modifiers only report "flags changed". The flags say whether
+                // this very key is down, so a missed or repeated event (app
+                // switchers post their own) can't flip press and release.
+                CGEventType::FlagsChanged => match modifier_down(code, flags) {
+                    Some(true) => held.insert(code).then_some(true),
+                    Some(false) => held.remove(&code).then_some(false),
+                    // Caps Lock's flag is the lock, not the key: toggle.
+                    None => Some(if held.remove(&code) { false } else { held.insert(code) }),
+                },
                 _ => None,
             };
             match pressed {
@@ -134,5 +165,35 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
             log::debug!("capture: event tap was disabled, re-enabling");
             unsafe { CGEventTapEnable(port, true) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::modifier_down;
+
+    // Flags as macOS reports them: the generic bit plus the device bit.
+    const LEFT_OPTION_DOWN: u64 = 0x0008_0000 | 0x20 | 0x100;
+    const BOTH_OPTIONS_DOWN: u64 = 0x0008_0000 | 0x20 | 0x40 | 0x100;
+    const NONE_DOWN: u64 = 0x100;
+
+    #[test]
+    fn option_press_and_release_follow_the_flags() {
+        assert_eq!(modifier_down(0x3A, LEFT_OPTION_DOWN), Some(true));
+        assert_eq!(modifier_down(0x3A, NONE_DOWN), Some(false));
+    }
+
+    #[test]
+    fn left_and_right_are_told_apart() {
+        // Right option goes up while the left one stays down.
+        assert_eq!(modifier_down(0x3D, LEFT_OPTION_DOWN), Some(false));
+        assert_eq!(modifier_down(0x3A, LEFT_OPTION_DOWN), Some(true));
+        assert_eq!(modifier_down(0x3D, BOTH_OPTIONS_DOWN), Some(true));
+    }
+
+    #[test]
+    fn caps_lock_and_letters_have_no_held_flag() {
+        assert_eq!(modifier_down(0x39, 0x0001_0000), None);
+        assert_eq!(modifier_down(0x00, LEFT_OPTION_DOWN), None);
     }
 }
