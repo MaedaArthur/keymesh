@@ -1,5 +1,5 @@
 name = "MacBook Pro"
-description = "2018 butterfly keys: tight, shallow clicks. (Testing.)"
+description = "2018 butterfly keys: tight, shallow clicks."
 lead_in_ms = 10.0
 
 [press]

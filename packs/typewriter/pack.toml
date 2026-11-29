@@ -1,5 +1,5 @@
 name = "Typewriter"
-description = "A manual typewriter: a bright strike on every key. (Testing.)"
+description = "A manual typewriter: a bright strike on every key."
 lead_in_ms = 10.0
 
 [press]

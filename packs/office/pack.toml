@@ -1,5 +1,5 @@
 name = "Office Keyboard"
-description = "A plain computer keyboard: letters, space and shift. (Testing.)"
+description = "A plain computer keyboard: letters, space and shift."
 lead_in_ms = 10.0
 
 [press]

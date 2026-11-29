@@ -1,5 +1,5 @@
 name = "Vintage 1986"
-description = "A 1986 DOS-era mechanical board. (Testing.)"
+description = "A 1986 DOS-era mechanical board."
 lead_in_ms = 10.0
 
 [press]

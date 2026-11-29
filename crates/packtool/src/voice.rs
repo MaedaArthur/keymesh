@@ -228,8 +228,48 @@ pub fn match_voice(base: &Path, out: &Path, refs: &[PathBuf], name: &str, descri
     let gains = curve(&ref_, &base_spec, max_db);
     let eq: Vec<String> = bands().iter().zip(&gains).map(|(c, g)| format!("{c:.0}:{g:+.1}")).collect();
     println!("EQ (Hz: dB): {}", eq.join("  "));
-    let h = min_phase_fir(&gains, 2048);
+    let description = if description.is_empty() {
+        format!("Voiced from {} toward {} sound tests.", file_name(base), name)
+    } else {
+        description.to_string()
+    };
+    let note = format!(
+        "These are the {} recordings below, re-voiced (EQ only) by\nkeymesh-pack match-voice toward the measured spectrum of {} sound\ntests. No reference audio is included.",
+        file_name(base),
+        name
+    );
+    write_voiced(base, out, &min_phase_fir(&gains, 2048), name, &description, None, &note)?;
+    Ok(Voicing { gains })
+}
 
+/// A gentle high cut: 0 dB below `from_hz`, sloping (in log frequency) to
+/// `-cut_db` two octaves up, flat above. No steep filter, so nothing goes dull.
+pub fn soft_gains(from_hz: f64, cut_db: f64) -> Vec<f64> {
+    bands()
+        .iter()
+        .map(|&f| {
+            let t = ((f / from_hz).log2() / 2.0).clamp(0.0, 1.0);
+            -cut_db * t * t * (3.0 - 2.0 * t)
+        })
+        .collect()
+}
+
+/// Softens a pack's highs (see [`soft_gains`]) and sets its level.
+pub fn soften(base: &Path, out: &Path, name: &str, description: &str, from_hz: f64, cut_db: f64, level_db: f64) -> Result<Voicing> {
+    let gains = soft_gains(from_hz, cut_db);
+    let eq: Vec<String> = bands().iter().zip(&gains).map(|(c, g)| format!("{c:.0}:{g:+.1}")).collect();
+    println!("EQ (Hz: dB): {}", eq.join("  "));
+    let note = format!(
+        "These are the {} recordings below with their highs softened by\nkeymesh-pack soften (EQ only: from 0 dB at {from_hz} Hz sloping to -{cut_db} dB\ntwo octaves up).",
+        file_name(base)
+    );
+    write_voiced(base, out, &min_phase_fir(&gains, 2048), name, description, Some(level_db), &note)?;
+    Ok(Voicing { gains })
+}
+
+/// Writes `base` filtered through `h` into `out`, with a new name and
+/// description (and level, if given) and a note on top of the LICENSE.
+fn write_voiced(base: &Path, out: &Path, h: &[f64], name: &str, description: &str, level_db: Option<f64>, note: &str) -> Result<()> {
     if out.exists() {
         fs::remove_dir_all(out)?;
     }
@@ -242,17 +282,15 @@ pub fn match_voice(base: &Path, out: &Path, refs: &[PathBuf], name: &str, descri
             continue;
         }
         let rel = src.strip_prefix(base)?;
-        write_wav(&out.join(rel), &apply(&check_rate(&src)?, &h))?;
+        write_wav(&out.join(rel), &apply(&check_rate(&src)?, h))?;
     }
 
     let manifest = out.join("pack.toml");
     let text = fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
-    let description = if description.is_empty() {
-        format!("Voiced from {} toward {} sound tests.", file_name(base), name)
-    } else {
-        description.to_string()
-    };
-    let mut lines = vec![format!("name = {}", toml_string(name)), format!("description = {}", toml_string(&description))];
+    let mut lines = vec![format!("name = {}", toml_string(name)), format!("description = {}", toml_string(description))];
+    if let Some(db) = level_db {
+        lines.push(format!("level_db = {db:.1}"));
+    }
     lines.extend(
         text.lines()
             .filter(|l| !["name =", "description =", "level_db ="].iter().any(|p| l.starts_with(p)))
@@ -262,17 +300,9 @@ pub fn match_voice(base: &Path, out: &Path, refs: &[PathBuf], name: &str, descri
     let license = out.join("LICENSE");
     if license.exists() {
         let old = fs::read_to_string(&license)?;
-        fs::write(
-            &license,
-            format!(
-                "These are the {} recordings below, re-voiced (EQ only) by\nkeymesh-pack match-voice toward the measured spectrum of {} sound\ntests. No reference audio is included.\n\n{}",
-                file_name(base),
-                name,
-                old
-            ),
-        )?;
+        fs::write(&license, format!("{note}\n\n{old}"))?;
     }
-    Ok(Voicing { gains })
+    Ok(())
 }
 
 fn check_rate(path: &Path) -> Result<Vec<f64>> {
@@ -317,6 +347,20 @@ fn collect_wavs(dir: &Path, into: &mut Vec<PathBuf>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soft_gains_leave_the_body_and_slope_down_the_highs() {
+        let g = soft_gains(2500.0, 6.0);
+        for (f, db) in bands().iter().zip(&g) {
+            if *f <= 2500.0 {
+                assert_eq!(*db, 0.0, "{f} Hz");
+            }
+            if *f >= 10_000.0 {
+                assert!((db + 6.0).abs() < 1e-9, "{f} Hz: {db}");
+            }
+        }
+        assert!(g.windows(2).all(|w| w[1] <= w[0] + 1e-12), "never rises");
+    }
 
     /// Deterministic white noise (xorshift), -1..1.
     fn noise(n: usize, mut state: u64) -> Vec<f64> {

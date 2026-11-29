@@ -51,6 +51,25 @@ enum Command {
         #[arg(long, default_value_t = 0.0)]
         highpass: f64,
     },
+    /// Soften a pack's highs with a gentle sloped cut, and set its level.
+    Soften {
+        base_pack: PathBuf,
+        /// Output pack folder (replaced if it exists).
+        out_dir: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// Where the cut starts (Hz); it reaches full depth two octaves up.
+        #[arg(long, default_value_t = 2500.0)]
+        from_hz: f64,
+        /// How much quieter the highs get, in dB.
+        #[arg(long, default_value_t = 6.0)]
+        cut_db: f64,
+        /// The pack's level_db (character on top of the shared loudness).
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        level_db: f64,
+    },
     /// Re-voice a pack toward reference audio of another switch (EQ only).
     MatchVoice {
         /// Pack folder to start from.
@@ -86,6 +105,9 @@ fn main() -> Result<()> {
         Command::Slice { out_dir, letters, name, description, space, enter, backspace, modifier, gap_ms, highpass } => {
             let sources = slice::Sources { generic: letters, space, enter, backspace, modifier };
             slice::slice(&sources, &out_dir, &name, &description, gap_ms, highpass)
+        }
+        Command::Soften { base_pack, out_dir, name, description, from_hz, cut_db, level_db } => {
+            voice::soften(&base_pack, &out_dir, &name, &description, from_hz, cut_db, level_db).map(|_| ())
         }
         Command::MatchVoice { base_pack, out_dir, refs, name, description, max_db } => {
             voice::match_voice(&base_pack, &out_dir, &refs, &name, &description, max_db).map(|_| ())

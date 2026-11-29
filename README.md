@@ -112,10 +112,11 @@ The menu sorts switches by how they sound, not by name:
 
 | Category | Sounds like | Switches |
 |---|---|---|
-| Creamy | Smooth, soft and easy on the ears | Cream, MX Red, Holy Panda, Black Ink |
+| Creamy | Smooth, soft and easy on the ears | Cream, Feather, MX Red, Holy Panda, Black Ink |
 | Thocky | Deep, round and muted | Topre, Tealios, Red Ink, MX Brown PBT |
-| Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, MX Brown, MX Brown ABS |
-| Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring |
+| Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, MX Brown, MX Brown ABS, Vintage 1986 |
+| Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring, Typewriter |
+| Quiet | Soft and low, like a laptop | Mac Keyboard, MacBook Pro, Office Keyboard |
 
 Every pack is brought to the same loudness on load; clicky switches and the
 Model M sit a little louder on purpose (`level_db` in their `pack.toml`).
@@ -124,7 +125,9 @@ Sources: [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT), and the
 Cherry MX packs of [Mechvibes](https://github.com/hainguyents13/mechvibes) by
 Hải Nguyễn (MIT; the author confirmed it covers the recordings in
 [#120](https://github.com/hainguyents13/mechvibes/issues/120)). Each pack
-folder carries its license.
+folder carries its license. Mac Keyboard, MacBook Pro, Typewriter, Vintage
+1986 and Office Keyboard are cut from CC0 recordings on Freesound with
+`keymesh-pack slice`; Feather is MX Red softened with `keymesh-pack soften`.
 
 ## Share a sound
 

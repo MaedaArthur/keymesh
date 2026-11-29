@@ -5,7 +5,7 @@
 [[category]]
 name = "Creamy"
 about = "Smooth, soft and easy on the ears"
-switches = ["cream", "mxred", "holypanda", "blackink"]
+switches = ["cream", "feather", "mxred", "holypanda", "blackink"]
 
 [[category]]
 name = "Thocky"
@@ -15,16 +15,14 @@ switches = ["topre", "turquoise", "redink", "mxbrown-pbt"]
 [[category]]
 name = "Clacky"
 about = "Bright and sharp, plastic on plastic"
-switches = ["alpaca", "mxblack", "mxbrown", "mxbrown-abs"]
+switches = ["alpaca", "mxblack", "mxbrown", "mxbrown-abs", "vintage1986"]
 
 [[category]]
 name = "Clicky"
 about = "A crisp click on every key"
-switches = ["mxblue", "mxblue-abs", "boxnavy", "alpsblue", "buckling"]
+switches = ["mxblue", "mxblue-abs", "boxnavy", "alpsblue", "buckling", "typewriter"]
 
-# Candidates under evaluation: listen, then promote the good ones into a
-# category above or drop them.
 [[category]]
-name = "Testing"
-about = "New candidates, not final"
-switches = ["test-mac", "test-macbookpro", "test-typewriter", "test-vintage", "test-office"]
+name = "Quiet"
+about = "Soft and low, like a laptop"
+switches = ["mac", "macbookpro", "office"]

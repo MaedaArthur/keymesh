@@ -1,5 +1,5 @@
 name = "Mac Keyboard"
-description = "An Apple scissor keyboard: short, low taps. (Testing.)"
+description = "An Apple scissor keyboard: short, low taps."
 lead_in_ms = 10.0
 
 [press]
