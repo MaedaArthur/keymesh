@@ -156,9 +156,26 @@ fn try_capture(app: &AppHandle) -> bool {
 fn watch_output(app: AppHandle) {
     thread::spawn(move || {
         let mut shown = None;
+        let mut tick = 0u32;
         loop {
             thread::sleep(Duration::from_secs(2));
+            tick = tick.wrapping_add(1);
             let engine = app.state::<AppState>().engine.clone();
+            // Every ~10 s of typing: how steady key-to-sound was inside keymesh.
+            if tick.is_multiple_of(5)
+                && let Some(t) = engine.take_timing()
+            {
+                let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+                log::info!(
+                    "timing: {} strokes, key to sound {:.2}–{:.2} ms (unscheduled it would be {:.2}–{:.2}), {} late",
+                    t.strokes,
+                    ms(t.min),
+                    ms(t.max),
+                    ms(t.unscheduled_min),
+                    ms(t.unscheduled_max),
+                    t.late
+                );
+            }
             let now = output_state(&engine).map(|(device, ms)| (device, ms / 5));
             if now != shown {
                 if let Some((device, ms)) = output_state(&engine) {

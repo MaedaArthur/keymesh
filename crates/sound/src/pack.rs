@@ -871,6 +871,26 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_can_start_exactly_inside_a_buffer() {
+        let mut pack = pack_with(BASIC, ToneConfig::default());
+        let spec = pack.voice(LETTER, &stroke(StrokeKind::Press, 1.0));
+        let play = |wait: u32| {
+            let mut mixer = Mixer::new(pack.bank(), RATE, 4);
+            mixer.start_after(&spec, wait);
+            let mut out = vec![0.0; 3000];
+            // Two renders, so the wait crosses a buffer boundary.
+            let (a, b) = out.split_at_mut(70);
+            mixer.render(a);
+            mixer.render(b);
+            out
+        };
+        let now = play(0);
+        let later = play(100);
+        assert!(later[..100].iter().all(|x| *x == 0.0), "silent while waiting");
+        assert_eq!(&later[100..], &now[..2900], "then the same sound, 100 frames on");
+    }
+
+    #[test]
     fn stereo_render_puts_the_sound_on_its_side() {
         let mut pack = pack_with(BASIC, ToneConfig::default());
         let spec = pack.voice(LETTER.at(100), &stroke(StrokeKind::Press, 1.0));

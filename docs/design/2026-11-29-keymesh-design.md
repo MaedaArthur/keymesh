@@ -422,6 +422,23 @@ typing (the user's words: it "pokes the brain"). Two fixes:
   --analyze` prints every group's ring time and each fix. After this, no
   group of any built-in pack is outside 0.65–1.3× of its letters.
 
+## Steady timing (v0.4)
+
+With Bluetooth the ~200 ms can't be removed, but a delay that never changes
+is one the ear adapts to in minutes; one that wanders is not. Each voice now
+carries the moment its key was handled; the audio callback starts it
+sample-accurately a fixed delay later (the longest buffer seen + 1 ms)
+instead of at the start of the next buffer. The app logs the numbers every
+~10 s of typing; `cargo run --release -p keymesh-engine --example timing`
+measures it without a keyboard.
+
+Measured on WH-1000XM4 (44.1 kHz, 64-frame buffers), 200 strokes at uneven
+gaps: key to sound inside keymesh 2.451–2.460 ms (spread 0.009 ms), against
+1.011–2.460 ms (spread 1.45 ms) unscheduled; 2 strokes late by 9 µs. The
+device adds 204.6 ms on top, the same for every stroke. Cost: about 1 ms
+more on average. Softened attacks, low-pass and reverb for Bluetooth were
+considered and declined.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

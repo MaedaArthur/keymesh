@@ -45,10 +45,12 @@ struct Voice {
     frame: u32,
     transient_frames: u32,
     fade_frames: u32,
+    /// Output frames of silence before the voice starts (sample-accurate timing).
+    wait: u32,
 }
 
 impl Voice {
-    fn new(spec: &VoiceSpec, bank: &SampleBank, out_rate: u32) -> Self {
+    fn new(spec: &VoiceSpec, bank: &SampleBank, out_rate: u32, wait: u32) -> Self {
         let sample_rate = bank.rate(spec.sample) as f64;
         let len = bank.data(spec.sample).len() as f64;
         let out = out_rate as f32;
@@ -67,13 +69,16 @@ impl Voice {
             frame: 0,
             transient_frames: (out * TRANSIENT_MS / 1000.0) as u32,
             fade_frames: (out * TRANSIENT_FADE_MS / 1000.0).max(1.0) as u32,
+            wait,
         }
     }
 
     /// Adds into `left`/`right`. Returns false once the sample has run out.
     fn mix_into(&mut self, bank: &SampleBank, left: &mut [f32], right: &mut [f32]) -> bool {
         let data = bank.data(self.sample);
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+        let skip = (self.wait as usize).min(left.len());
+        self.wait -= skip as u32;
+        for (l, r) in left[skip..].iter_mut().zip(right[skip..].iter_mut()) {
             if self.pos >= self.end {
                 return false;
             }
@@ -126,13 +131,19 @@ impl Mixer {
 
     /// Starts a voice; when full, the oldest one is dropped to make room.
     pub fn start(&mut self, spec: &VoiceSpec) {
+        self.start_after(spec, 0);
+    }
+
+    /// Starts a voice `frames` output frames into the next render, so a
+    /// stroke can land exactly where its timing puts it inside a buffer.
+    pub fn start_after(&mut self, spec: &VoiceSpec, frames: u32) {
         if spec.sample.0 as usize >= self.bank.len() {
             return;
         }
         if self.voices.len() == self.capacity {
             self.voices.remove(0);
         }
-        self.voices.push(Voice::new(spec, &self.bank, self.out_rate));
+        self.voices.push(Voice::new(spec, &self.bank, self.out_rate, frames));
     }
 
     /// Overwrites `left` and `right` (same length) with every voice, placed

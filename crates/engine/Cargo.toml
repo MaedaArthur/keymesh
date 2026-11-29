@@ -8,3 +8,6 @@ cpal = "0.18.2"
 keymesh-sound = { version = "0.1.0", path = "../sound" }
 log = "0.4.35"
 rtrb = "0.4.1"
+
+[dev-dependencies]
+keymesh-variation = { version = "0.1.0", path = "../variation" }
