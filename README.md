@@ -8,8 +8,14 @@ Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keym
 
 ## Status
 
-v0.1, macOS only. Menu bar app with one switch (Cream, linear). Settings live
-in `~/.config/keymesh/config.toml`.
+v0.2, macOS only. Menu bar app with one built-in switch (Cream, linear); more
+packs can go in `~/.config/keymesh/packs/<name>/`. Settings live in
+`~/.config/keymesh/config.toml`.
+
+Each stroke is a key **click** plus one **body** shared by the whole keyboard
+(a resonator learned from the recordings), so overlapping keys ring as one
+board. Near-simultaneous keys fuse, fast repeats of one key get lighter,
+clicks sit left or right like the keys do, and every sound fades in and out.
 
 ## Run it
 
@@ -36,14 +42,22 @@ afplay lab-out/sentence.wav
 afplay lab-out/sentence-flat.wav
 ```
 
-Scenarios: `sentence`, `burst`, `pauses`, `held` (`--scenario <name>`). To
-render your own timing, pass `--timings file.csv` with lines of
-`class,id,press_ms,release_ms`.
+Output is stereo. Scenarios (`--scenario <name>`): `sentence`, `burst`,
+`pauses`, `held`, `rollover` (keys overlapping), `chord` (3–5 keys within
+20 ms), `repeat` (one key, two fingers). To render your own timing, pass
+`--timings file.csv` with lines of `class,id,press_ms,release_ms` (`id` is a
+macOS key code).
+
+```sh
+cargo run -p keymesh-lab -- --config ~/.config/keymesh/config.toml  # hear your settings
+cargo run -p keymesh-lab -- --pack packs/cream --analyze            # the learned body
+```
 
 ## Tuning
 
-Every rule (space boost, pause boost, burst softening, drift, tremor, release)
-and the intensity → sound mapping are in `config.toml`. Edit, then pick
+Every rule (space boost, pause boost, burst softening, drift, tremor, release,
+fusion, same-key repeats) and the sound mapping (intensity, body tune/decay/
+level, key travel, stereo width) are in `config.toml`. Edit, then pick
 **Reload config**. Run with `RUST_LOG=keymesh=debug` to print each stroke's
 intensity.
 

@@ -30,6 +30,18 @@ pub enum KeyClass {
 pub struct Key {
     pub id: u32,
     pub class: KeyClass,
+    /// Where it sits across the keyboard: −100 left edge, 0 center, 100 right edge.
+    pub x: i8,
+}
+
+impl Key {
+    pub const fn new(id: u32, class: KeyClass) -> Key {
+        Key { id, class, x: 0 }
+    }
+
+    pub const fn at(self, x: i8) -> Key {
+        Key { x, ..self }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,6 +63,11 @@ pub struct Stroke {
     pub intensity: f32,
     /// Pitch factor, already including the key's character and jitter.
     pub pitch: f32,
+    /// How much this stroke merges into the previous one of the same kind
+    /// (any key): 1 = landed together, 0 = separate.
+    pub fusion: f32,
+    /// How partial the travel was, from tapping the same key fast: 0 = full.
+    pub partial: f32,
 }
 
 /// Every knob of the model. Times are in milliseconds.
@@ -85,6 +102,14 @@ pub struct VariationConfig {
     pub release_held_full_ms: f32,
     pub release_held_max: f32,
     pub release_burst_max: f32,
+
+    pub fusion_full_ms: f32,
+    pub fusion_none_ms: f32,
+
+    pub repeat_below_ms: f32,
+    pub repeat_full_ms: f32,
+    pub repeat_min: f32,
+    pub repeat_max: f32,
 }
 
 impl Default for VariationConfig {
@@ -117,6 +142,14 @@ impl Default for VariationConfig {
             release_held_full_ms: 1000.0,
             release_held_max: 0.10,
             release_burst_max: 0.10,
+
+            fusion_full_ms: 10.0,
+            fusion_none_ms: 30.0,
+
+            repeat_below_ms: 150.0,
+            repeat_full_ms: 80.0,
+            repeat_min: 0.05,
+            repeat_max: 0.15,
         }
     }
 }
@@ -139,6 +172,10 @@ impl VariationConfig {
             min_repeat_difference: 0.0,
             release_held_max: 0.0,
             release_burst_max: 0.0,
+            fusion_full_ms: 0.0,
+            fusion_none_ms: 0.0,
+            repeat_min: 0.0,
+            repeat_max: 0.0,
             ..Self::default()
         }
     }
@@ -147,6 +184,7 @@ impl VariationConfig {
 struct Held {
     at: Duration,
     intensity: f32,
+    partial: f32,
 }
 
 struct LastPress {
@@ -167,6 +205,9 @@ pub struct Variation {
     drift: f32,
     drift_at: Option<Duration>,
     held: HashMap<u32, Held>,
+    /// Last press time per key, for same-key repeats.
+    pressed_at: HashMap<u32, Duration>,
+    last_release_at: Option<Duration>,
 }
 
 impl Variation {
@@ -180,6 +221,8 @@ impl Variation {
             drift: 0.0,
             drift_at: None,
             held: HashMap::new(),
+            pressed_at: HashMap::new(),
+            last_release_at: None,
         }
     }
 
@@ -206,8 +249,11 @@ impl Variation {
             .as_ref()
             .map(|p| at.saturating_sub(p.at).as_secs_f32() * 1000.0);
         self.update_speed(gap_ms);
+        let fusion = self.fusion(gap_ms);
+        let partial = self.partial(key, at);
 
-        let base = 1.0 + self.key_layer(key) + self.rhythm_layer(gap_ms) + self.advance_drift(at);
+        let repeat = if partial > 0.0 { lerp(cfg.repeat_min, cfg.repeat_max, partial) } else { 0.0 };
+        let base = 1.0 + self.key_layer(key) + self.rhythm_layer(gap_ms) + self.advance_drift(at) - repeat;
         let character = key_character(key, cfg.key_character);
 
         let mut intensity = 0.0;
@@ -227,12 +273,16 @@ impl Variation {
         }
 
         self.last_press = Some(LastPress { key, at, intensity, pitch });
-        self.held.insert(key.id, Held { at, intensity });
-        Stroke { kind: StrokeKind::Press, intensity, pitch }
+        self.held.insert(key.id, Held { at, intensity, partial });
+        self.pressed_at.insert(key.id, at);
+        Stroke { kind: StrokeKind::Press, intensity, pitch, fusion, partial }
     }
 
     fn release(&mut self, key: Key, at: Duration) -> Option<Stroke> {
         let held = self.held.remove(&key.id)?;
+        let release_gap = self.last_release_at.map(|t| at.saturating_sub(t).as_secs_f32() * 1000.0);
+        self.last_release_at = Some(at);
+        let fusion = self.fusion(release_gap);
         let cfg = &self.cfg;
         let held_ms = at.saturating_sub(held.at).as_secs_f32() * 1000.0;
 
@@ -254,7 +304,7 @@ impl Variation {
 
         let pitch = key_character(key, self.cfg.key_character)
             * (1.0 + self.uniform(self.cfg.pitch_jitter));
-        Some(Stroke { kind: StrokeKind::Release, intensity, pitch })
+        Some(Stroke { kind: StrokeKind::Release, intensity, pitch, fusion, partial: held.partial })
     }
 
     fn key_layer(&self, key: Key) -> f32 {
@@ -279,6 +329,28 @@ impl Variation {
                 -lerp(cfg.burst_min, cfg.burst_max, ramp(speed, cfg.burst_below_ms, cfg.burst_full_ms))
             }
             Some(_) => 0.0,
+        }
+    }
+
+    /// 1 when strokes land together, fading to 0 by `fusion_none_ms`.
+    fn fusion(&self, gap_ms: Option<f32>) -> f32 {
+        let cfg = &self.cfg;
+        match gap_ms {
+            Some(gap) if cfg.fusion_none_ms > 0.0 => 1.0 - ramp(gap, cfg.fusion_full_ms, cfg.fusion_none_ms),
+            _ => 0.0,
+        }
+    }
+
+    /// How partial a same-key repeat is: 0 above `repeat_below_ms`, 1 at
+    /// `repeat_full_ms` or faster.
+    fn partial(&self, key: Key, at: Duration) -> f32 {
+        let cfg = &self.cfg;
+        match self.pressed_at.get(&key.id) {
+            Some(&prev) if cfg.repeat_max > 0.0 => {
+                let gap = at.saturating_sub(prev).as_secs_f32() * 1000.0;
+                if gap < cfg.repeat_below_ms { ramp(gap, cfg.repeat_below_ms, cfg.repeat_full_ms).max(0.01) } else { 0.0 }
+            }
+            _ => 0.0,
         }
     }
 
@@ -362,8 +434,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 mod tests {
     use super::*;
 
-    const LETTER: Key = Key { id: 0, class: KeyClass::Generic };
-    const SPACE: Key = Key { id: 49, class: KeyClass::Space };
+    const LETTER: Key = Key::new(0, KeyClass::Generic);
+    const SPACE: Key = Key::new(49, KeyClass::Space);
 
     fn ms(v: u64) -> Duration {
         Duration::from_millis(v)
@@ -425,7 +497,7 @@ mod tests {
         // Exaggerated tremor so the clamp is exercised.
         let cfg = VariationConfig { tremor: 0.5, ..Default::default() };
         let mut v = Variation::new(cfg, 7);
-        let keys: Vec<Key> = (0..500).map(|i| Key { id: i % 40, class: KeyClass::Space }).collect();
+        let keys: Vec<Key> = (0..500).map(|i| Key::new(i % 40, KeyClass::Space)).collect();
         for s in presses(&type_keys(&mut v, &keys, 0, 90)) {
             assert!((MIN_INTENSITY..=MAX_INTENSITY).contains(&s.intensity), "{}", s.intensity);
         }
@@ -461,7 +533,7 @@ mod tests {
     #[test]
     fn release_is_weaker_than_its_press() {
         let mut v = model(5);
-        let keys: Vec<Key> = (0..300).map(|i| Key { id: i % 30, class: KeyClass::Generic }).collect();
+        let keys: Vec<Key> = (0..300).map(|i| Key::new(i % 30, KeyClass::Generic)).collect();
         let strokes = type_keys(&mut v, &keys, 0, 110);
         for pair in strokes.chunks(2) {
             assert_eq!(pair[1].kind, StrokeKind::Release);
@@ -492,9 +564,9 @@ mod tests {
 
     #[test]
     fn key_character_is_fixed_per_key() {
-        let a = key_character(Key { id: 12, class: KeyClass::Generic }, 0.01);
-        let b = key_character(Key { id: 12, class: KeyClass::Generic }, 0.01);
-        let c = key_character(Key { id: 13, class: KeyClass::Generic }, 0.01);
+        let a = key_character(Key::new(12, KeyClass::Generic), 0.01);
+        let b = key_character(Key::new(12, KeyClass::Generic), 0.01);
+        let c = key_character(Key::new(13, KeyClass::Generic), 0.01);
         assert_eq!(a, b);
         assert_ne!(a, c);
         assert!((0.99..=1.01).contains(&a));
@@ -509,12 +581,59 @@ mod tests {
     }
 
     #[test]
+    fn fusion_follows_the_gap_to_the_previous_stroke() {
+        let other = Key::new(1, KeyClass::Generic);
+        let fusion_at = |gap: u64| {
+            let mut v = model(0);
+            v.on_event(KeyEvent::Pressed { key: LETTER, at: ms(1000) });
+            v.on_event(KeyEvent::Pressed { key: other, at: ms(1000 + gap) }).unwrap().fusion
+        };
+        assert_eq!(fusion_at(5), 1.0);
+        assert_eq!(fusion_at(10), 1.0);
+        assert!((fusion_at(20) - 0.5).abs() < 1e-6);
+        assert_eq!(fusion_at(30), 0.0);
+        assert_eq!(fusion_at(200), 0.0);
+        assert_eq!(model(0).on_event(KeyEvent::Pressed { key: LETTER, at: ms(0) }).unwrap().fusion, 0.0);
+    }
+
+    #[test]
+    fn releases_fuse_with_releases() {
+        let mut v = model(0);
+        let other = Key::new(1, KeyClass::Generic);
+        v.on_event(KeyEvent::Pressed { key: LETTER, at: ms(0) });
+        v.on_event(KeyEvent::Pressed { key: other, at: ms(100) });
+        v.on_event(KeyEvent::Released { key: LETTER, at: ms(300) });
+        let r = v.on_event(KeyEvent::Released { key: other, at: ms(304) }).unwrap();
+        assert_eq!(r.fusion, 1.0);
+    }
+
+    #[test]
+    fn fast_same_key_taps_are_partial_and_softer() {
+        let other = Key::new(1, KeyClass::Generic);
+        let mut same = Vec::new();
+        let mut alternating = Vec::new();
+        for seed in 0..100 {
+            let s = type_keys(&mut model(seed), &[LETTER; 12], 0, 95);
+            let a = type_keys(&mut model(seed), &[LETTER, other].repeat(6), 0, 95);
+            same.extend(presses(&s).skip(2).map(|x| (x.intensity, x.partial)));
+            alternating.extend(presses(&a).skip(2).map(|x| (x.intensity, x.partial)));
+        }
+        assert!(same.iter().all(|&(_, p)| p > 0.5));
+        assert!(alternating.iter().all(|&(_, p)| p == 0.0));
+        let soft = mean(same.iter().map(|x| x.0));
+        let full = mean(alternating.iter().map(|x| x.0));
+        assert!(full > soft + 0.08, "same key {soft} vs alternating {full}");
+    }
+
+    #[test]
     fn flat_model_is_constant() {
         let mut v = Variation::new(VariationConfig::flat(), 9);
         let keys: Vec<Key> = (0..50).map(|i| if i % 3 == 0 { SPACE } else { LETTER }).collect();
         for s in presses(&type_keys(&mut v, &keys, 0, 90)) {
             assert_eq!(s.intensity, 1.0);
             assert_eq!(s.pitch, 1.0);
+            assert_eq!(s.fusion, 0.0);
+            assert_eq!(s.partial, 0.0);
         }
     }
 }

@@ -243,11 +243,56 @@ apart are partial strokes (the finger doesn't travel the full way):
 per-stroke micro start offset (0–1.5 ms into the click) so repeats aren't
 sample-identical.
 
+### Onset: no sound out of nowhere, every hit on time
+
+Two more findings: the sound "appears from nothing", and on Topre "keys don't
+match each other".
+
+- kbsim files start right at the hit (Cream letters peak 2.7 ms into the
+  file), and v0.1's silence trim (5 % of peak) cut whatever lead-in existed —
+  an attack from zero to peak in under half a millisecond.
+- Hit timing varies wildly between groups: Topre letters peak at 53 ms after
+  a ~35 ms soft lead-in (the "cushioned" feel), its Space at 13 ms; Cream's
+  Backspace peaks at 30 ms vs 3 ms for letters.
+
+Fixes:
+
+- **Gentle trim:** cut only below −50 dB, keep 2 ms of pre-roll, 1 ms fade-in.
+- **Aligned hits:** each click's recorded lead-in is capped at ~6 ms, so its
+  peak always lands at the same offset; the timing is then set by the model.
+- **Travel layer:** the OS reports a key at actuation, mid-travel, so a real
+  bottom-out comes a few ms later. A soft, short noise (keycap sliding down
+  the stem) starts at the event; the click lands 2.5–6 ms later (sooner for
+  harder strokes, shorter for partial ones). Configurable; 0 turns it off.
+
 ### Level calibration
 
 On load, each group's click is normalized to the generic group's loudness.
 Differences between keys come **only** from the model's rules (space +0.15,
 etc.), never from how loud the source recording happened to be.
+
+### Stereo: keys sound from where they sit
+
+`Key` carries its position across the keyboard (`x`: −100 left edge … 100
+right edge, centered where the hands meet, between G and H), from a layout
+table in `capture` (`macos_key`). A key's click is quieter in the opposite ear
+by up to `stereo_db` (default 6 dB at the edges; 0 = mono). The shared body
+and the travel noise stay centered — the case rings as one object.
+
+### Level
+
+Calibration takes out the over-loud special keys that inflated v0.1's level,
+so v0.2 came out ~4.6 dB quieter. `tone.output_db` (default +4 dB) brings the
+perceived level back in line; peaks stay below −3 dB.
+
+### Body analysis, as built
+
+Modes are searched between 150 Hz and 7 kHz (below that, these short
+recordings show mic rumble). Each mode's decay is fitted on the part of the
+tail before any second event (a bounce raises the level again — Cream has one
+at ~36 ms), only trusted on a good fit, and capped at 2.5× the tail's overall
+decay and 0.3 s. `keymesh-lab --pack <dir> --analyze` prints the result as a
+`[body]` section to paste into `pack.toml` and edit by ear.
 
 ### Validation
 

@@ -181,7 +181,8 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels.max(1) as usize;
-    let mut scratch = vec![0.0f32; SCRATCH];
+    let mut left = vec![0.0f32; SCRATCH];
+    let mut right = vec![0.0f32; SCRATCH];
     device
         .build_output_stream::<T, _, _>(
             *config,
@@ -190,13 +191,21 @@ where
                     mixer.start(&spec);
                 }
                 mixer.set_master(f32::from_bits(volume.load(Ordering::Relaxed)));
-                for chunk in data.chunks_mut(SCRATCH / channels * channels) {
+                for chunk in data.chunks_mut(SCRATCH * channels) {
                     let frames = chunk.len() / channels;
-                    let mono = &mut scratch[..frames];
-                    mixer.render(mono);
-                    for (frame, &x) in chunk.chunks_mut(channels).zip(mono.iter()) {
-                        let s = T::from_sample(x.clamp(-1.0, 1.0));
-                        frame.fill(s);
+                    let (l, r) = (&mut left[..frames], &mut right[..frames]);
+                    mixer.render_stereo(l, r);
+                    for ((frame, &a), &b) in chunk.chunks_mut(channels).zip(l.iter()).zip(r.iter()) {
+                        // First two channels are left/right; any others get both.
+                        match frame {
+                            [only] => *only = T::from_sample(((a + b) * 0.5).clamp(-1.0, 1.0)),
+                            [first, second, rest @ ..] => {
+                                *first = T::from_sample(a.clamp(-1.0, 1.0));
+                                *second = T::from_sample(b.clamp(-1.0, 1.0));
+                                rest.fill(T::from_sample(((a + b) * 0.5).clamp(-1.0, 1.0)));
+                            }
+                            [] => {}
+                        }
                     }
                 }
             },

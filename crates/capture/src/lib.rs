@@ -3,8 +3,11 @@
 
 use keymesh_variation::KeyEvent;
 
+mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
+
+pub use layout::macos_key;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {

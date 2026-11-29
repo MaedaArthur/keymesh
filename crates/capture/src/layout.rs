@@ -1,0 +1,132 @@
+//! Platform key codes → keymesh keys: what kind of key, and where it sits.
+
+use keymesh_variation::{Key, KeyClass};
+
+/// Where the hands meet (between G and H) and how far the edges are from it,
+/// in key units, so both hands get the same spread.
+const CENTER: f32 = 6.75;
+const HALF_WIDTH: f32 = 7.0;
+
+/// A macOS virtual key code (Carbon `kVK_*`) as a keymesh key. Pure, so the
+/// lab can use it on any platform.
+pub fn macos_key(code: u16) -> Key {
+    let class = match code {
+        49 => KeyClass::Space,
+        36 | 76 => KeyClass::Enter,
+        51 => KeyClass::Backspace,
+        54..=63 => KeyClass::Modifier,
+        _ => KeyClass::Generic,
+    };
+    let x = macos_column(code)
+        .map_or(0, |units| (((units - CENTER) / HALF_WIDTH).clamp(-1.0, 1.0) * 100.0).round() as i8);
+    Key::new(code as u32, class).at(x)
+}
+
+/// Center of the key, in key units from the left edge of an ANSI layout.
+fn macos_column(code: u16) -> Option<f32> {
+    Some(match code {
+        // Number row
+        50 => 0.5,
+        18 => 1.5,
+        19 => 2.5,
+        20 => 3.5,
+        21 => 4.5,
+        23 => 5.5,
+        22 => 6.5,
+        26 => 7.5,
+        28 => 8.5,
+        25 => 9.5,
+        29 => 10.5,
+        27 => 11.5,
+        24 => 12.5,
+        51 => 14.0,
+        // Top row
+        48 => 0.75,
+        12 => 2.0,
+        13 => 3.0,
+        14 => 4.0,
+        15 => 5.0,
+        17 => 6.0,
+        16 => 7.0,
+        32 => 8.0,
+        34 => 9.0,
+        31 => 10.0,
+        35 => 11.0,
+        33 => 12.0,
+        30 => 13.0,
+        42 => 14.25,
+        // Home row
+        57 => 0.875,
+        0 => 2.25,
+        1 => 3.25,
+        2 => 4.25,
+        3 => 5.25,
+        5 => 6.25,
+        4 => 7.25,
+        38 => 8.25,
+        40 => 9.25,
+        37 => 10.25,
+        41 => 11.25,
+        39 => 12.25,
+        36 => 13.875,
+        // Bottom row
+        56 => 1.125,
+        6 => 2.75,
+        7 => 3.75,
+        8 => 4.75,
+        9 => 5.75,
+        11 => 6.75,
+        45 => 7.75,
+        46 => 8.75,
+        43 => 9.75,
+        47 => 10.75,
+        44 => 11.75,
+        60 => 13.625,
+        // Space row
+        63 => 0.5,
+        59 => 1.5,
+        58 => 2.5,
+        55 => 3.75,
+        49 => 7.5,
+        54 => 11.25,
+        61 => 12.5,
+        62 => 13.25,
+        // Escape, forward delete, arrows
+        53 => 0.5,
+        117 => 14.5,
+        123 => 13.5,
+        125 | 126 => 14.5,
+        124 => 15.5,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_special_keys() {
+        assert_eq!(macos_key(49).class, KeyClass::Space);
+        assert_eq!(macos_key(36).class, KeyClass::Enter);
+        assert_eq!(macos_key(76).class, KeyClass::Enter);
+        assert_eq!(macos_key(51).class, KeyClass::Backspace);
+        assert_eq!(macos_key(56).class, KeyClass::Modifier); // shift
+        assert_eq!(macos_key(55).class, KeyClass::Modifier); // command
+        assert_eq!(macos_key(0).class, KeyClass::Generic); // a
+        assert_eq!(macos_key(53).class, KeyClass::Generic); // escape
+    }
+
+    #[test]
+    fn keys_sit_left_to_right() {
+        let a = macos_key(0).x;
+        let g = macos_key(5).x;
+        let l = macos_key(37).x;
+        let enter = macos_key(36).x;
+        assert!(a < g && g < l && l < enter, "a {a}, g {g}, l {l}, enter {enter}");
+        assert!(a < -50 && enter > 50);
+        assert!(macos_key(49).x.abs() < 15, "space is near the center");
+        assert!((macos_key(1).x + macos_key(37).x).abs() <= 2, "s and l mirror each other");
+        assert_eq!(macos_key(200).x, 0, "unknown keys are centered");
+    }
+}

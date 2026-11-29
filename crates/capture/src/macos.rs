@@ -17,9 +17,9 @@ use core_graphics::event::{
     CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType, CallbackResult,
     EventField,
 };
-use keymesh_variation::{Key, KeyClass, KeyEvent};
+use keymesh_variation::KeyEvent;
 
-use crate::CaptureError;
+use crate::{CaptureError, macos_key};
 
 unsafe extern "C" {
     fn CGPreflightListenEventAccess() -> bool;
@@ -89,7 +89,7 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
             let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
             let Ok(mut guard) = state.lock() else { return CallbackResult::Keep };
             let (sink, held) = &mut *guard;
-            let key = key_for(code);
+            let key = macos_key(code);
             let pressed = match etype {
                 CGEventType::KeyDown if !repeat && held.insert(code) => Some(true),
                 CGEventType::KeyUp if held.remove(&code) => Some(false),
@@ -134,34 +134,5 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
             log::debug!("capture: event tap was disabled, re-enabling");
             unsafe { CGEventTapEnable(port, true) };
         }
-    }
-}
-
-/// macOS virtual key codes (Carbon `kVK_*`).
-fn key_for(code: u16) -> Key {
-    let class = match code {
-        49 => KeyClass::Space,
-        36 | 76 => KeyClass::Enter,
-        51 => KeyClass::Backspace,
-        54..=63 => KeyClass::Modifier,
-        _ => KeyClass::Generic,
-    };
-    Key { id: code as u32, class }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classifies_special_keys() {
-        assert_eq!(key_for(49).class, KeyClass::Space);
-        assert_eq!(key_for(36).class, KeyClass::Enter);
-        assert_eq!(key_for(76).class, KeyClass::Enter);
-        assert_eq!(key_for(51).class, KeyClass::Backspace);
-        assert_eq!(key_for(56).class, KeyClass::Modifier); // shift
-        assert_eq!(key_for(55).class, KeyClass::Modifier); // command
-        assert_eq!(key_for(0).class, KeyClass::Generic); // a
-        assert_eq!(key_for(53).class, KeyClass::Generic); // escape
     }
 }

@@ -286,6 +286,8 @@ fn reload(state: &AppState) {
         core.enabled = config.enabled;
         core.variation.set_config(config.variation.clone());
         core.pack.set_tone(config.tone.clone());
+        // Body settings live in the bank: hand the engine the rebuilt one.
+        state.engine.set_bank(core.pack.bank());
     }
     state.engine.set_volume(config.volume);
     *state.config_warnings.lock().unwrap() = warnings;

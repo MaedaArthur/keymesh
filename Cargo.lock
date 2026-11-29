@@ -2018,9 +2018,12 @@ dependencies = [
  "anyhow",
  "clap",
  "hound",
+ "keymesh-capture",
  "keymesh-sound",
  "keymesh-variation",
  "rand",
+ "serde",
+ "toml",
 ]
 
 [[package]]

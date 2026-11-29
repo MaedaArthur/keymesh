@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
+use keymesh_capture::macos_key;
 use keymesh_sound::{Mixer, SamplePack, SoundSource, ToneConfig};
 use keymesh_variation::{Key, KeyClass, KeyEvent, Variation, VariationConfig};
 use rand::rngs::SmallRng;
@@ -34,6 +35,12 @@ struct Args {
     timings: Option<PathBuf>,
     #[arg(long, default_value_t = 1)]
     seed: u64,
+    /// Tone and variation settings, in the app's config.toml format.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Print what loading learned about the pack (body modes, calibration) and exit.
+    #[arg(long)]
+    analyze: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -43,6 +50,20 @@ enum Scenario {
     Burst,
     Pauses,
     Held,
+    /// Fast typing where each key goes down before the previous one is up.
+    Rollover,
+    /// Groups of 3–5 keys landing within 0–20 ms of each other.
+    Chord,
+    /// One key tapped fast with two fingers (~95 ms apart).
+    Repeat,
+}
+
+/// The parts of the app's config.toml the lab uses.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Settings {
+    variation: VariationConfig,
+    tone: ToneConfig,
 }
 
 struct Press {
@@ -53,6 +74,9 @@ struct Press {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.analyze {
+        return analyze(&args.pack);
+    }
     fs::create_dir_all(&args.out)?;
 
     let sequences: Vec<(String, Vec<Press>)> = match &args.timings {
@@ -62,7 +86,15 @@ fn main() -> Result<()> {
         }
         None => {
             let mut rng = SmallRng::seed_from_u64(args.seed);
-            let all = [Scenario::Sentence, Scenario::Burst, Scenario::Pauses, Scenario::Held];
+            let all = [
+                Scenario::Sentence,
+                Scenario::Burst,
+                Scenario::Pauses,
+                Scenario::Held,
+                Scenario::Rollover,
+                Scenario::Chord,
+                Scenario::Repeat,
+            ];
             all.into_iter()
                 .filter(|s| args.scenario == Scenario::All || args.scenario == *s)
                 .map(|s| (scenario_name(s).to_string(), synthesize(s, &mut rng)))
@@ -70,22 +102,44 @@ fn main() -> Result<()> {
         }
     };
 
+    let settings = match &args.config {
+        Some(path) => toml::from_str::<Settings>(&fs::read_to_string(path)?)
+            .with_context(|| format!("reading {}", path.display()))?,
+        None => Settings::default(),
+    };
     for (name, presses) in &sequences {
-        for (suffix, cfg) in [("", VariationConfig::default()), ("-flat", VariationConfig::flat())] {
+        for (suffix, cfg) in [("", settings.variation.clone()), ("-flat", VariationConfig::flat())] {
             let flat = !suffix.is_empty();
-            let mut pack = SamplePack::from_dir(&args.pack, ToneConfig::default(), args.seed)
+            let mut pack = SamplePack::from_dir(&args.pack, settings.tone.clone(), args.seed)
                 .with_context(|| format!("loading pack {}", args.pack.display()))?;
             pack.set_round_robin(!flat);
             let audio = render(presses, Variation::new(cfg, args.seed), &mut pack);
             let path = args.out.join(format!("{name}{suffix}.wav"));
             write_wav(&path, &audio)?;
-            println!("{:<28} {:>3} keys  {:>5.1} s", path.display(), presses.len(), audio.len() as f32 / OUT_RATE as f32);
+            println!("{:<28} {:>3} keys  {:>5.1} s", path.display(), presses.len(), audio.0.len() as f32 / OUT_RATE as f32);
         }
     }
     Ok(())
 }
 
-fn render(presses: &[Press], mut variation: Variation, pack: &mut SamplePack) -> Vec<f32> {
+fn analyze(pack: &Path) -> Result<()> {
+    let pack = SamplePack::from_dir(pack, ToneConfig::default(), 0)
+        .with_context(|| format!("loading pack {}", pack.display()))?;
+    let report = pack.report();
+    println!("# {} — body {}", pack.name, if report.body_analyzed { "analyzed from the recordings" } else { "from pack.toml" });
+    for (group, db) in &report.calibration_db {
+        println!("# calibration {group}: {db:+.1} dB");
+    }
+    let body = pack.body();
+    println!("[body]\nmodes = [");
+    for m in &body.modes {
+        println!("    {{ freq = {:.1}, t60 = {:.3}, gain = {:.3} }},", m.freq, m.t60, m.gain);
+    }
+    println!("]\n# level {:.3}, reference peak {:.4}", body.level, body.reference);
+    Ok(())
+}
+
+fn render(presses: &[Press], mut variation: Variation, pack: &mut SamplePack) -> (Vec<f32>, Vec<f32>) {
     let mut events: Vec<(f64, KeyEvent)> = Vec::new();
     for p in presses {
         let at = |ms: f64| Duration::from_micros((ms * 1000.0) as u64);
@@ -98,12 +152,13 @@ fn render(presses: &[Press], mut variation: Variation, pack: &mut SamplePack) ->
     let total = (end_ms / 1000.0 * OUT_RATE as f64) as usize;
     let bank = pack.bank();
     let mut mixer = Mixer::new(Arc::clone(&bank), OUT_RATE, 32);
-    let mut out = vec![0.0f32; total];
+    let mut left = vec![0.0f32; total];
+    let mut right = vec![0.0f32; total];
     let mut cursor = 0;
 
     for (ms, event) in events {
         let frame = ((ms / 1000.0 * OUT_RATE as f64) as usize).min(total);
-        mixer.render(&mut out[cursor..frame]);
+        mixer.render_stereo(&mut left[cursor..frame], &mut right[cursor..frame]);
         cursor = frame;
         if let Some(stroke) = variation.on_event(event) {
             let key = match event {
@@ -112,8 +167,8 @@ fn render(presses: &[Press], mut variation: Variation, pack: &mut SamplePack) ->
             mixer.start(&pack.voice(key, &stroke));
         }
     }
-    mixer.render(&mut out[cursor..]);
-    out
+    mixer.render_stereo(&mut left[cursor..], &mut right[cursor..]);
+    (left, right)
 }
 
 fn scenario_name(s: Scenario) -> &'static str {
@@ -123,6 +178,9 @@ fn scenario_name(s: Scenario) -> &'static str {
         Scenario::Burst => "burst",
         Scenario::Pauses => "pauses",
         Scenario::Held => "held",
+        Scenario::Rollover => "rollover",
+        Scenario::Chord => "chord",
+        Scenario::Repeat => "repeat",
     }
 }
 
@@ -143,7 +201,7 @@ fn synthesize(scenario: Scenario, rng: &mut SmallRng) -> Vec<Press> {
             for c in text.chars() {
                 let hold = 85.0 * jitter(rng, 0.2);
                 if c.is_uppercase() {
-                    let shift = Key { id: 56, class: KeyClass::Modifier };
+                    let shift = macos_key(56);
                     press(&mut out, shift, t - 60.0, hold + 110.0);
                 }
                 press(&mut out, key_for(c), t, hold);
@@ -173,6 +231,30 @@ fn synthesize(scenario: Scenario, rng: &mut SmallRng) -> Vec<Press> {
                 t += hold + 250.0;
             }
         }
+        Scenario::Rollover => {
+            for c in "the quick brown fox jumps over the lazy dog and then types even faster ".chars() {
+                let gap = 85.0 * jitter(rng, 0.25);
+                press(&mut out, key_for(c), t, gap * 1.5 * jitter(rng, 0.2));
+                t += gap;
+            }
+        }
+        Scenario::Chord => {
+            for group in ["asdf", "jkl", "qwert", "zxc", "uiop", "gh j", "vbnm", "er t"] {
+                for c in group.chars() {
+                    press(&mut out, key_for(c), t + rng.random_range(0.0..20.0), 150.0 * jitter(rng, 0.2));
+                }
+                t += 650.0;
+            }
+        }
+        Scenario::Repeat => {
+            let backspace = key_for('\u{8}');
+            press(&mut out, backspace, t, 70.0);
+            t += 1500.0;
+            for _ in 0..20 {
+                press(&mut out, backspace, t, 45.0 * jitter(rng, 0.15));
+                t += 95.0 * jitter(rng, 0.12);
+            }
+        }
         Scenario::All => unreachable!(),
     }
     out
@@ -180,12 +262,6 @@ fn synthesize(scenario: Scenario, rng: &mut SmallRng) -> Vec<Press> {
 
 /// macOS virtual key codes, so the per-key character matches the app.
 fn key_for(c: char) -> Key {
-    let class = match c {
-        ' ' => KeyClass::Space,
-        '\n' => KeyClass::Enter,
-        '\u{8}' => KeyClass::Backspace,
-        _ => KeyClass::Generic,
-    };
     const LAYOUT: &str = "asdfhgzxcv_bqweryt123465=97-80]ou[ip_lj'k;\\,/nm.";
     let id = match c.to_ascii_lowercase() {
         ' ' => 49,
@@ -193,7 +269,7 @@ fn key_for(c: char) -> Key {
         '\u{8}' => 51,
         l => LAYOUT.find(l).map_or(100 + l as u32, |i| i as u32),
     };
-    Key { id, class }
+    macos_key(id as u16)
 }
 
 fn read_timings(path: &Path) -> Result<Vec<Press>> {
@@ -217,16 +293,19 @@ fn read_timings(path: &Path) -> Result<Vec<Press>> {
             other => bail!("{}:{}: unknown class {other}", path.display(), n + 1),
         };
         let parse = |s: &str| s.parse::<f64>().with_context(|| format!("{}:{}: bad number {s}", path.display(), n + 1));
-        out.push(Press { key: Key { id: f[1].parse()?, class }, down_ms: parse(f[2])?, up_ms: parse(f[3])? });
+        let id: u16 = f[1].parse()?;
+        let key = Key { class, ..macos_key(id) };
+        out.push(Press { key, down_ms: parse(f[2])?, up_ms: parse(f[3])? });
     }
     Ok(out)
 }
 
-fn write_wav(path: &Path, audio: &[f32]) -> Result<()> {
-    let spec = hound::WavSpec { channels: 1, sample_rate: OUT_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+fn write_wav(path: &Path, (left, right): &(Vec<f32>, Vec<f32>)) -> Result<()> {
+    let spec = hound::WavSpec { channels: 2, sample_rate: OUT_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(path, spec)?;
-    for &x in audio {
-        w.write_sample((x.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+    for (&l, &r) in left.iter().zip(right.iter()) {
+        w.write_sample((l.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+        w.write_sample((r.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
     }
     w.finalize()?;
     Ok(())
