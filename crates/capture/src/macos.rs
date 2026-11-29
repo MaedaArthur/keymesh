@@ -19,7 +19,7 @@ use core_graphics::event::{
 };
 use keymesh_variation::KeyEvent;
 
-use crate::{CaptureError, macos_key};
+use crate::{CaptureError, Source, macos_key, pointer_key};
 
 unsafe extern "C" {
     fn CGPreflightListenEventAccess() -> bool;
@@ -52,7 +52,7 @@ impl Drop for Tap {
     }
 }
 
-type Sink = Box<dyn FnMut(KeyEvent) + Send>;
+type Sink = Box<dyn FnMut(Source, KeyEvent) + Send>;
 
 impl Tap {
     pub fn start(sink: Sink) -> Result<Tap, CaptureError> {
@@ -72,6 +72,21 @@ impl Tap {
             Err(_) => Err(CaptureError::Other("capture thread exited".into())),
         }
     }
+}
+
+/// `Some(true)` for a button going down, `Some(false)` up, `None` otherwise.
+fn mouse_down(etype: CGEventType) -> Option<bool> {
+    match etype {
+        CGEventType::LeftMouseDown | CGEventType::RightMouseDown | CGEventType::OtherMouseDown => Some(true),
+        CGEventType::LeftMouseUp | CGEventType::RightMouseUp | CGEventType::OtherMouseUp => Some(false),
+        _ => None,
+    }
+}
+
+/// Clicks from a trackpad carry the touch subtype (`NSEventSubtypeTouch`, 3);
+/// anything else is taken for a mouse.
+fn pointer_source(subtype: i64) -> Source {
+    if subtype == 3 { Source::Trackpad } else { Source::Mouse }
 }
 
 /// Whether the modifier with this key code is down, from the event's flags:
@@ -101,9 +116,31 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
         CGEventTapLocation::Session,
         CGEventTapPlacement::TailAppendEventTap,
         CGEventTapOptions::ListenOnly,
-        vec![CGEventType::KeyDown, CGEventType::KeyUp, CGEventType::FlagsChanged],
+        vec![
+            CGEventType::KeyDown,
+            CGEventType::KeyUp,
+            CGEventType::FlagsChanged,
+            CGEventType::LeftMouseDown,
+            CGEventType::LeftMouseUp,
+            CGEventType::RightMouseDown,
+            CGEventType::RightMouseUp,
+            CGEventType::OtherMouseDown,
+            CGEventType::OtherMouseUp,
+        ],
         move |_proxy, etype, event| {
             let at = origin.elapsed();
+            if let Some(down) = mouse_down(etype) {
+                let button = event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER) as u32;
+                let subtype = event.get_integer_value_field(EventField::MOUSE_EVENT_SUB_TYPE);
+                let source = pointer_source(subtype);
+                log::debug!("capture: mouse button {button} {}, subtype {subtype}", if down { "down" } else { "up" });
+                let key = pointer_key(button, source);
+                if let Ok(mut guard) = state.lock() {
+                    let (sink, _) = &mut *guard;
+                    sink(source, if down { KeyEvent::Pressed { key, at } } else { KeyEvent::Released { key, at } });
+                }
+                return CallbackResult::Keep;
+            }
             let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
             let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
             let flags = event.get_flags().bits();
@@ -129,8 +166,8 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
                 _ => None,
             };
             match pressed {
-                Some(true) => sink(KeyEvent::Pressed { key, at }),
-                Some(false) => sink(KeyEvent::Released { key, at }),
+                Some(true) => sink(Source::Keyboard, KeyEvent::Pressed { key, at }),
+                Some(false) => sink(Source::Keyboard, KeyEvent::Released { key, at }),
                 None => {}
             }
             CallbackResult::Keep
@@ -189,6 +226,16 @@ mod tests {
         assert_eq!(modifier_down(0x3D, LEFT_OPTION_DOWN), Some(false));
         assert_eq!(modifier_down(0x3A, LEFT_OPTION_DOWN), Some(true));
         assert_eq!(modifier_down(0x3D, BOTH_OPTIONS_DOWN), Some(true));
+    }
+
+    #[test]
+    fn mouse_buttons_go_down_and_up() {
+        use core_graphics::event::CGEventType;
+        assert_eq!(super::mouse_down(CGEventType::LeftMouseDown), Some(true));
+        assert_eq!(super::mouse_down(CGEventType::OtherMouseUp), Some(false));
+        assert_eq!(super::mouse_down(CGEventType::KeyDown), None);
+        assert_eq!(super::pointer_source(3), crate::Source::Trackpad);
+        assert_eq!(super::pointer_source(0), crate::Source::Mouse);
     }
 
     #[test]

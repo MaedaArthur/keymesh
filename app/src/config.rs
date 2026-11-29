@@ -19,6 +19,24 @@ pub struct Config {
     pub pack: String,
     pub variation: VariationConfig,
     pub tone: ToneConfig,
+    pub pointer: PointerConfig,
+}
+
+/// Sounds for mouse and trackpad clicks. Off unless turned on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PointerConfig {
+    pub enabled: bool,
+    /// Embedded click pack (`pointer/<name>`) or a folder under
+    /// `~/.config/keymesh/packs/pointer/`.
+    pub mouse: String,
+    pub trackpad: String,
+}
+
+impl Default for PointerConfig {
+    fn default() -> Self {
+        PointerConfig { enabled: false, mouse: "pointer/mouse".into(), trackpad: "pointer/trackpad".into() }
+    }
 }
 
 impl Default for Config {
@@ -29,6 +47,7 @@ impl Default for Config {
             pack: "cream".into(),
             variation: VariationConfig::default(),
             tone: ToneConfig::default(),
+            pointer: PointerConfig::default(),
         }
     }
 }

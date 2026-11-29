@@ -63,7 +63,10 @@ fn main() -> Result<()> {
 
     let events: Arc<Mutex<Vec<(Instant, KeyEvent)>>> = Arc::default();
     let sink = events.clone();
-    let capture = keymesh_capture::start(move |event| {
+    let capture = keymesh_capture::start(move |source, event| {
+        if source != keymesh_capture::Source::Keyboard {
+            return;
+        }
         if let Ok(mut e) = sink.lock() {
             e.push((Instant::now(), event));
         }

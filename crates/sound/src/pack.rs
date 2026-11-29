@@ -41,6 +41,7 @@ use crate::mixer::VoiceSpec;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SampleId(pub u16);
 
+#[derive(Clone)]
 struct Sample {
     data: Vec<f32>,
     rate: u32,
@@ -66,6 +67,25 @@ impl SampleBank {
 
     pub fn rate(&self, id: SampleId) -> u32 {
         self.samples[id.0 as usize].rate
+    }
+
+    /// One bank holding all of `banks`, so one engine can play several packs
+    /// (keys and clicks); a sample of `banks[i]` moves up by the i-th offset.
+    pub fn merged(banks: &[&SampleBank]) -> (SampleBank, Vec<u16>) {
+        let mut samples = Vec::new();
+        let mut offsets = Vec::new();
+        for bank in banks {
+            offsets.push(samples.len() as u16);
+            samples.extend(bank.samples.iter().cloned());
+        }
+        (SampleBank { samples }, offsets)
+    }
+}
+
+impl SampleId {
+    /// This sample's id once its bank sits `offset` into a merged one.
+    pub fn shifted(self, offset: u16) -> SampleId {
+        SampleId(self.0 + offset)
     }
 }
 
@@ -922,6 +942,18 @@ mod tests {
         assert!(!pack.press.contains_key(&Group::Enter), "a too-short enter plays the letters");
         let fixes: Vec<&str> = pack.report().duration_fixes.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(fixes, ["press.space", "press.enter"]);
+    }
+
+    #[test]
+    fn merged_banks_keep_every_sample_reachable() {
+        let keys = pack_with(BASIC, ToneConfig::default());
+        let clicks = pack_with("name = \"C\"\n[press]\ngeneric = [\"loud.wav\"]\n", ToneConfig::default());
+        let (merged, offsets) = SampleBank::merged(&[&keys.bank, &clicks.bank]);
+        assert_eq!(offsets, [0, keys.bank.len() as u16]);
+        assert_eq!(merged.len(), keys.bank.len() + clicks.bank.len());
+        let id = clicks.press[&Group::Generic].ids[0];
+        assert_eq!(merged.data(id.shifted(offsets[1])), clicks.bank.data(id));
+        assert_eq!(merged.data(SampleId(0)), keys.bank.data(SampleId(0)));
     }
 
     #[test]

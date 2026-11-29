@@ -439,6 +439,24 @@ device adds 204.6 ms on top, the same for every stroke. Cost: about 1 ms
 more on average. Softened attacks, low-pass and reverb for Bluetooth were
 considered and declined.
 
+## Mouse and trackpad clicks (v0.4)
+
+The tap also listens to mouse buttons (left, right, other). Each button is
+a key with its own id (`0x1000 + button`), so the variation model shapes
+clicks like keys: a first click after a pause lands harder, the pitch has
+character per button, releases are lighter. Differences from typing: a
+fast second click (a double-click) plays whole (`repeat_below_ms = 0`).
+Clicks carry a source: the touch subtype (3) means trackpad, anything else
+a mouse; a mouse sits a little to the right (x = 60), a trackpad centered.
+The app logs each click's button and subtype at debug level, to check that
+split on real hardware.
+
+Packs live in `packs/pointer/` (outside the switch catalog): **Mouse** from
+two CC0 khenshom recordings, **Trackpad** from a CC0 laptop trackpad, both
+cut with `keymesh-pack slice`, 2 dB under the keys. Their samples join the
+keys' in one merged bank (`SampleBank::merged`), so the engine is unchanged.
+Off by default; `[pointer] enabled` or *Click sounds* in the menu.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

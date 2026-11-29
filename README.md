@@ -17,9 +17,10 @@ different, and anyone can record theirs, tune a switch, or build a new sound
 and share it back, so the library grows with the people who use it. The best
 sounds in keymesh should one day come from its users.
 
-Where it's going: background sounds (rain, a café, a fireplace) and music
-you can change from the notch at the top of a MacBook screen, expanded into
-a small control strip. Mouse and trackpad clicks, too.
+Mouse and trackpad clicks get the same treatment (turn on *Click sounds* in
+the menu). Where it's going: background sounds (rain, a café, a fireplace)
+and music you can change from the notch at the top of a MacBook screen,
+expanded into a small control strip.
 
 Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keymesh-design.md).
 
@@ -48,7 +49,8 @@ A keycap icon appears in the menu bar. The first time, macOS asks for
 **Input Monitoring** — when launched from a terminal, the permission goes to
 the terminal app. Once granted, keymesh starts listening on its own.
 
-From the menu: sound on/off, volume, switch, open/reload the config, quit.
+From the menu: sound on/off, click sounds for the mouse and trackpad, volume,
+switch, open/reload the config, quit.
 
 ## Listen without typing
 

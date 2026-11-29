@@ -1,5 +1,6 @@
-//! Global key listening. Emits presses and real releases, never auto-repeat,
-//! and never anything about what was typed beyond which physical key moved.
+//! Global key and click listening. Emits presses and real releases, never
+//! auto-repeat, and never anything about what was typed beyond which physical
+//! key (or mouse button) moved.
 
 use keymesh_variation::KeyEvent;
 
@@ -29,6 +30,25 @@ impl std::fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
+/// Where an input came from. Mouse buttons arrive as keys with their own ids
+/// (see [`pointer_key`]), so the same variation model can shape clicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Keyboard,
+    Mouse,
+    Trackpad,
+}
+
+/// Key ids for mouse buttons start here, clear of every keyboard code.
+pub const POINTER_KEY_BASE: u32 = 0x1000;
+
+/// A mouse button as a key: left is 0, right 1, the rest up from there. A
+/// mouse usually sits right of the keyboard, a trackpad in the middle.
+pub fn pointer_key(button: u32, source: Source) -> keymesh_variation::Key {
+    let x = if source == Source::Mouse { 60 } else { 0 };
+    keymesh_variation::Key::new(POINTER_KEY_BASE + button, keymesh_variation::KeyClass::Generic).at(x)
+}
+
 /// Listening stops when this is dropped.
 pub struct Capture {
     #[cfg(target_os = "macos")]
@@ -36,7 +56,7 @@ pub struct Capture {
 }
 
 /// Starts listening; `on_event` runs on the capture thread.
-pub fn start(on_event: impl FnMut(KeyEvent) + Send + 'static) -> Result<Capture, CaptureError> {
+pub fn start(on_event: impl FnMut(Source, KeyEvent) + Send + 'static) -> Result<Capture, CaptureError> {
     #[cfg(target_os = "macos")]
     {
         macos::Tap::start(Box::new(on_event)).map(|inner| Capture { _inner: inner })

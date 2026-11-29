@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use keymesh_capture::{Capture, CaptureError};
+use keymesh_capture::{Capture, CaptureError, Source};
 use keymesh_engine::{Engine, Status};
-use keymesh_sound::{SamplePack, SoundSource};
-use keymesh_variation::{KeyEvent, Variation};
+use keymesh_sound::{SampleBank, SamplePack, SoundSource};
+use keymesh_variation::{KeyEvent, Variation, VariationConfig};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
@@ -31,6 +31,48 @@ struct Core {
     variation: Variation,
     pack: SamplePack,
     enabled: bool,
+    clicks: Option<Clicks>,
+    clicks_enabled: bool,
+}
+
+/// Mouse and trackpad clicks: their own packs and variation, played by the
+/// same engine from one merged bank.
+struct Clicks {
+    variation: Variation,
+    mouse: SamplePack,
+    trackpad: SamplePack,
+    /// Where each pack's samples start in the engine's bank.
+    mouse_offset: u16,
+    trackpad_offset: u16,
+}
+
+impl Core {
+    /// The keys' samples, then the clicks', as one bank for the engine.
+    fn bank(&mut self) -> Arc<SampleBank> {
+        let keys = self.pack.bank();
+        let Some(clicks) = self.clicks.as_mut() else { return keys };
+        let (mouse, trackpad) = (clicks.mouse.bank(), clicks.trackpad.bank());
+        let (merged, offsets) = SampleBank::merged(&[&keys, &mouse, &trackpad]);
+        (clicks.mouse_offset, clicks.trackpad_offset) = (offsets[1], offsets[2]);
+        Arc::new(merged)
+    }
+}
+
+/// Clicks follow the typing model, except that a fast second click (a
+/// double-click) plays whole, as a real one does.
+fn click_variation(keys: &VariationConfig) -> VariationConfig {
+    VariationConfig { repeat_below_ms: 0.0, ..keys.clone() }
+}
+
+fn load_clicks(config: &Config, seed: u64) -> (Option<Clicks>, Option<String>) {
+    let load = |id: &str| packs::load(id, config.tone.clone(), seed).map_err(|e| format!("click pack `{id}` failed ({e})"));
+    match (load(&config.pointer.mouse), load(&config.pointer.trackpad)) {
+        (Ok(mouse), Ok(trackpad)) => {
+            let variation = Variation::new(click_variation(&config.variation), seed ^ 0xc11c);
+            (Some(Clicks { variation, mouse, trackpad, mouse_offset: 0, trackpad_offset: 0 }), None)
+        }
+        (Err(e), _) | (_, Err(e)) => (None, Some(e)),
+    }
 }
 
 struct AppState {
@@ -59,15 +101,25 @@ fn main() {
     }
     let pack_name = if pack_warning.is_some() { packs::DEFAULT.to_string() } else { config.pack.clone() };
 
-    let engine = Arc::new(Engine::start(pack.bank(), config.volume));
-    let core = Core { variation: Variation::new(config.variation.clone(), seed), pack, enabled: config.enabled };
+    let (clicks, clicks_warning) = load_clicks(&config, seed);
+    if let Some(w) = &clicks_warning {
+        log::warn!("{w}");
+    }
+    let mut core = Core {
+        variation: Variation::new(config.variation.clone(), seed),
+        pack,
+        enabled: config.enabled,
+        clicks,
+        clicks_enabled: config.pointer.enabled,
+    };
+    let engine = Arc::new(Engine::start(core.bank(), config.volume));
     let state = AppState {
         core: Arc::new(Mutex::new(core)),
         engine,
         config: Mutex::new(config),
         pack_name: Mutex::new(pack_name),
         config_warnings: Mutex::new(config_warnings),
-        pack_warning: Mutex::new(pack_warning),
+        pack_warning: Mutex::new(pack_warning.or(clicks_warning)),
         listening: AtomicBool::new(false),
         capture: Mutex::new(None),
     };
@@ -119,7 +171,7 @@ fn try_capture(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
     let core = state.core.clone();
     let engine = state.engine.clone();
-    let result = keymesh_capture::start(move |event| {
+    let result = keymesh_capture::start(move |source, event| {
         let Ok(mut core) = core.lock() else { return };
         if !core.enabled {
             return;
@@ -127,9 +179,25 @@ fn try_capture(app: &AppHandle) -> bool {
         let key = match event {
             KeyEvent::Pressed { key, .. } | KeyEvent::Released { key, .. } => key,
         };
-        if let Some(stroke) = core.variation.on_event(event) {
-            log::debug!("{:?} {:?} {:.3} {:.4}", stroke.kind, key.class, stroke.intensity, stroke.pitch);
-            let spec = core.pack.voice(key, &stroke);
+        if source == Source::Keyboard {
+            if let Some(stroke) = core.variation.on_event(event) {
+                log::debug!("{:?} {:?} {:.3} {:.4}", stroke.kind, key.class, stroke.intensity, stroke.pitch);
+                let spec = core.pack.voice(key, &stroke);
+                engine.play(spec);
+            }
+            return;
+        }
+        if !core.clicks_enabled {
+            return;
+        }
+        let Some(clicks) = core.clicks.as_mut() else { return };
+        if let Some(stroke) = clicks.variation.on_event(event) {
+            let (pack, offset) = match source {
+                Source::Trackpad => (&mut clicks.trackpad, clicks.trackpad_offset),
+                _ => (&mut clicks.mouse, clicks.mouse_offset),
+            };
+            let mut spec = pack.voice(key, &stroke);
+            spec.sample = spec.sample.shifted(offset);
             engine.play(spec);
         }
     });
@@ -221,6 +289,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let sep = || PredefinedMenuItem::separator(app);
     let sound = CheckMenuItem::with_id(app, "toggle", "Sound on", true, config.enabled, None::<&str>)?;
+    let clicks = CheckMenuItem::with_id(app, "clicks", "Click sounds (mouse & trackpad)", true, config.pointer.enabled, None::<&str>)?;
     let current_volume = (config.volume * 100.0).round() as u32;
     let volume_items = VOLUMES
         .iter()
@@ -254,7 +323,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let (s1, s2, s3) = (sep()?, sep()?, sep()?);
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&title];
     items.extend(notices.iter().map(|n| n as &dyn IsMenuItem<Wry>));
-    items.extend([&s1 as &dyn IsMenuItem<Wry>, &sound, &volume, &switch, &s2, &open, &reload, &s3, &quit]);
+    items.extend([&s1 as &dyn IsMenuItem<Wry>, &sound, &clicks, &volume, &switch, &s2, &open, &reload, &s3, &quit]);
     Menu::with_items(app, &items)
 }
 
@@ -291,6 +360,15 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             state.core.lock().unwrap().enabled = enabled;
             persist(&state);
         }
+        "clicks" => {
+            let enabled = {
+                let mut config = state.config.lock().unwrap();
+                config.pointer.enabled = !config.pointer.enabled;
+                config.pointer.enabled
+            };
+            state.core.lock().unwrap().clicks_enabled = enabled;
+            persist(&state);
+        }
         "open-config" => {
             let _ = Command::new("open").arg("-t").arg(config::path()).spawn();
         }
@@ -325,8 +403,9 @@ fn switch_pack(state: &AppState, name: &str) {
     }
     *state.pack_name.lock().unwrap() = if warning.is_some() { packs::DEFAULT.into() } else { name.into() };
     *state.pack_warning.lock().unwrap() = warning;
-    state.engine.set_bank(pack.bank());
-    state.core.lock().unwrap().pack = pack;
+    let mut core = state.core.lock().unwrap();
+    core.pack = pack;
+    state.engine.set_bank(core.bank());
 }
 
 fn reload(state: &AppState) {
@@ -335,12 +414,21 @@ fn reload(state: &AppState) {
         log::warn!("{w}");
     }
     let pack_changed = config.pack != *state.pack_name.lock().unwrap();
+    let (clicks, clicks_warning) = load_clicks(&config, rand::random());
+    if let Some(w) = &clicks_warning {
+        log::warn!("{w}");
+    }
     {
         let mut core = state.core.lock().unwrap();
         core.enabled = config.enabled;
         core.variation.set_config(config.variation.clone());
         core.pack.set_tone(config.tone.clone());
+        core.clicks = clicks;
+        core.clicks_enabled = config.pointer.enabled;
+        let bank = core.bank();
+        state.engine.set_bank(bank);
     }
+    *state.pack_warning.lock().unwrap() = clicks_warning;
     state.engine.set_volume(config.volume);
     *state.config_warnings.lock().unwrap() = warnings;
     *state.config.lock().unwrap() = config.clone();

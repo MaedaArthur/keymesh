@@ -159,6 +159,20 @@ mod tests {
     }
 
     #[test]
+    fn the_default_click_packs_are_embedded_and_load() {
+        let pointer = crate::config::PointerConfig::default();
+        for id in [pointer.mouse, pointer.trackpad] {
+            assert!(embedded_file(&id, "pack.toml").is_some(), "{id} isn't in packs/");
+            let read = |path: &str| -> io::Result<Vec<u8>> {
+                embedded_file(&id, path).map(<[u8]>::to_vec).ok_or_else(|| io::ErrorKind::NotFound.into())
+            };
+            SamplePack::load(&read, ToneConfig::default(), 0).unwrap_or_else(|e| panic!("{id}: {e}"));
+        }
+        // Click packs aren't switches: they stay out of the Switch menu.
+        assert!(!embedded_ids().iter().any(|id| id.starts_with("pointer")));
+    }
+
+    #[test]
     fn catalog_sorts_every_embedded_pack_once() {
         let ids = embedded_ids();
         let entries = catalog_file();
