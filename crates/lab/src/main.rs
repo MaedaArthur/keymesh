@@ -125,7 +125,7 @@ fn main() -> Result<()> {
 fn analyze(pack: &Path) -> Result<()> {
     let pack = SamplePack::from_dir(pack, ToneConfig::default(), 0)
         .with_context(|| format!("loading pack {}", pack.display()))?;
-    println!("{}: level calibration against generic", pack.name);
+    println!("{}: pack gain {:+.1} dB to the shared level; groups against generic:", pack.name, pack.report().pack_gain_db);
     for (group, db) in &pack.report().calibration_db {
         println!("  {group:<20} {db:+.1} dB");
     }

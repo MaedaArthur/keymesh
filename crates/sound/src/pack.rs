@@ -7,6 +7,7 @@
 //! [press]
 //! generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav"]  # required
 //! space = ["press/SPACE.wav"]                                 # optional
+//! level_db = 2.0   # optional: louder/quieter than the shared target, for character
 //! [release]                                                   # optional
 //! generic = ["release/GENERIC.wav"]
 //! ```
@@ -20,7 +21,8 @@
 //! up and come quickly), and fades the end (recordings are often cut while
 //! still ringing). Groups are level-calibrated against `generic`, so loudness
 //! differences between keys come from the variation model, not from how the
-//! recording happened to be made.
+//! recording happened to be made; and the whole pack is brought to a shared
+//! target, so switching packs doesn't change the volume.
 
 use std::collections::HashMap;
 use std::io::{self, Cursor};
@@ -125,6 +127,8 @@ struct Manifest {
     press: HashMap<String, Vec<String>>,
     #[serde(default)]
     release: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    level_db: f32,
 }
 
 #[derive(Debug)]
@@ -191,6 +195,8 @@ struct Takes {
 pub struct PackReport {
     /// Gain applied to each group to match `generic`, in dB.
     pub calibration_db: Vec<(String, f32)>,
+    /// Gain applied to the whole pack to reach the shared target, in dB.
+    pub pack_gain_db: f32,
 }
 
 pub struct SamplePack {
@@ -212,6 +218,11 @@ const LEAD_IN_MS: f32 = 2.0;
 /// Fade at the end, so a recording cut while ringing doesn't stop dead.
 const END_FADE_MS: f32 = 15.0;
 const MAX_CALIBRATION_DB: f32 = 18.0;
+/// Every pack's generic hit lands here (RMS around the peak), so switching
+/// packs keeps the volume.
+const TARGET_LOUDNESS_DB: f32 = -30.0;
+/// No sample's peak may end up above this (−1 dBFS).
+const MAX_PEAK: f32 = 0.89;
 const SINGLE_TAKE_OFFSET_MS: f32 = 1.5;
 
 impl SamplePack {
@@ -253,25 +264,45 @@ impl SamplePack {
             return Err(PackError::Manifest("[press] needs a non-empty `generic` list".into()));
         }
 
-        // Calibrated per group against generic.
+        // Each group calibrated against its generic; then the pack to the target.
+        let group_gain_db = |recs: &[(Group, Vec<Sample>)]| -> Vec<f32> {
+            let reference = recs.iter().find(|(g, _)| *g == Group::Generic).map(|(_, s)| loudness(s));
+            recs.iter()
+                .map(|(group, group_samples)| match reference {
+                    Some(reference) if *group != Group::Generic => {
+                        (20.0 * (reference / loudness(group_samples).max(1e-9)).log10())
+                            .clamp(-MAX_CALIBRATION_DB, MAX_CALIBRATION_DB)
+                    }
+                    _ => 0.0,
+                })
+                .collect()
+        };
+        let press_gains = group_gain_db(&press_rec);
+        let release_gains = group_gain_db(&release_rec);
+
+        let generic = press_rec.iter().find(|(g, _)| *g == Group::Generic).map(|(_, s)| loudness(s)).unwrap_or(1.0);
+        let mut pack_gain_db = TARGET_LOUDNESS_DB - 20.0 * generic.max(1e-9).log10() + manifest.level_db;
+        let loudest = [(&press_rec, &press_gains), (&release_rec, &release_gains)]
+            .into_iter()
+            .flat_map(|(recs, gains)| recs.iter().zip(gains.iter()))
+            .flat_map(|((_, group_samples), db)| group_samples.iter().map(move |s| peak_of(&s.data) * db_to_gain(*db)))
+            .fold(0f32, f32::max);
+        if loudest * db_to_gain(pack_gain_db) > MAX_PEAK {
+            pack_gain_db = 20.0 * (MAX_PEAK / loudest.max(1e-9)).log10();
+        }
+
         let mut samples: Vec<Sample> = Vec::new();
         let mut calibration_db = Vec::new();
         let mut press = HashMap::new();
         let mut release = HashMap::new();
-        for (kind, recs, map) in [("press", press_rec, &mut press), ("release", release_rec, &mut release)] {
-            let reference = recs.iter().find(|(g, _)| *g == Group::Generic).map(|(_, s)| loudness(s));
-            for (group, group_samples) in recs {
-                let gain_db = match reference {
-                    Some(reference) if group != Group::Generic => {
-                        (20.0 * (reference / loudness(&group_samples).max(1e-9)).log10())
-                            .clamp(-MAX_CALIBRATION_DB, MAX_CALIBRATION_DB)
-                    }
-                    _ => 0.0,
-                };
+        for (kind, recs, gains, map) in
+            [("press", press_rec, press_gains, &mut press), ("release", release_rec, release_gains, &mut release)]
+        {
+            for ((group, group_samples), gain_db) in recs.into_iter().zip(gains) {
                 if gain_db.abs() > 0.05 {
                     calibration_db.push((format!("{kind}.{}", group.name()), gain_db));
                 }
-                let gain = db_to_gain(gain_db);
+                let gain = db_to_gain(gain_db + pack_gain_db);
                 let ids = group_samples
                     .into_iter()
                     .map(|mut s| {
@@ -303,7 +334,7 @@ impl SamplePack {
             tone,
             round_robin: true,
             rng: SmallRng::seed_from_u64(seed),
-            report: PackReport { calibration_db },
+            report: PackReport { calibration_db, pack_gain_db },
         })
     }
 
@@ -400,6 +431,10 @@ fn pick(rng: &mut SmallRng, len: usize, last: Option<usize>) -> usize {
         }
         (n, None) => rng.random_range(0..n),
     }
+}
+
+fn peak_of(data: &[f32]) -> f32 {
+    data.iter().fold(0f32, |m, x| m.max(x.abs()))
 }
 
 fn peak_index(data: &[f32]) -> usize {
@@ -584,6 +619,27 @@ mod tests {
         let diff_db = 20.0 * (space / generic).log10();
         assert!(diff_db.abs() < 1.0, "space vs generic {diff_db} dB");
         assert!(pack.report().calibration_db.iter().any(|(g, db)| g == "press.space" && *db < -8.0));
+    }
+
+    #[test]
+    fn every_pack_lands_at_the_same_level() {
+        let quiet = pack_with("name = \"Q\"\n[press]\ngeneric = [\"a.wav\", \"b.wav\"]\n", ToneConfig::default());
+        let loud = pack_with("name = \"L\"\n[press]\ngeneric = [\"loud.wav\"]\n", ToneConfig::default());
+        let level = |p: &SamplePack| {
+            let data = p.bank.data(p.press[&Group::Generic].ids[0]).to_vec();
+            20.0 * loudness(&[Sample { data, rate: RATE }]).log10()
+        };
+        assert!((level(&quiet) - TARGET_LOUDNESS_DB).abs() < 0.5, "quiet pack at {}", level(&quiet));
+        assert!((level(&loud) - TARGET_LOUDNESS_DB).abs() < 0.5, "loud pack at {}", level(&loud));
+        assert!(quiet.report().pack_gain_db > loud.report().pack_gain_db);
+    }
+
+    #[test]
+    fn level_boost_never_clips() {
+        let manifest = "name = \"T\"\nlevel_db = 40.0\n[press]\ngeneric = [\"a.wav\"]\n";
+        let pack = pack_with(manifest, ToneConfig::default());
+        let p = peak_of(pack.bank.data(pack.press[&Group::Generic].ids[0]));
+        assert!(p <= MAX_PEAK + 1e-4, "peak {p}");
     }
 
     #[test]
