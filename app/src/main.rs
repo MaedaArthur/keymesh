@@ -209,19 +209,25 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .iter()
         .map(|v| CheckMenuItem::with_id(app, format!("vol:{v}"), format!("{v}%"), true, *v == current_volume, None::<&str>))
         .collect::<tauri::Result<Vec<_>>>()?;
-    let catalog = packs::catalog();
     let check = |p: &packs::PackInfo| {
         CheckMenuItem::with_id(app, format!("pack:{}", p.id), &p.name, true, p.id == pack_name, None::<&str>)
     };
-    let featured = catalog.iter().filter(|p| p.featured).map(check).collect::<tauri::Result<Vec<_>>>()?;
-    let others = catalog.iter().filter(|p| !p.featured).map(check).collect::<tauri::Result<Vec<_>>>()?;
+    // One submenu per kind of sound; the one holding the current switch
+    // carries a dot so it's easy to find again.
+    let categories = packs::catalog()
+        .iter()
+        .map(|c| {
+            let mut items = vec![disabled(app, &c.about)?.kind()];
+            for p in &c.packs {
+                items.push(check(p)?.kind());
+            }
+            let current = c.packs.iter().any(|p| p.id == pack_name);
+            let label = if current { format!("{} •", c.name) } else { c.name.clone() };
+            Submenu::with_items(app, label, true, &items.iter().map(|k| k as &dyn IsMenuItem<Wry>).collect::<Vec<_>>())
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
     let volume = Submenu::with_items(app, "Volume", true, &refs(&volume_items))?;
-    // The lineup first; everything else one level down, out of the way.
-    let more = Submenu::with_items(app, "More switches", !others.is_empty(), &refs(&others))?;
-    let more_sep = sep()?;
-    let mut switch_items = refs(&featured);
-    switch_items.extend([&more_sep as &dyn IsMenuItem<Wry>, &more]);
-    let switch = Submenu::with_items(app, "Switch", true, &switch_items)?;
+    let switch = Submenu::with_items(app, "Switch", true, &refs(&categories))?;
 
     let title = disabled(app, "keymesh")?;
     let open = MenuItem::with_id(app, "open-config", "Open config file", true, None::<&str>)?;

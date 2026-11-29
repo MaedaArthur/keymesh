@@ -1,6 +1,7 @@
 //! Finding and loading packs: the ones built into the app (`packs/`) plus
 //! folders under `~/.config/keymesh/packs/<id>/pack.toml`, which win on a
-//! shared id. `packs/lineup.toml` picks the few the menu shows first.
+//! shared id. `packs/catalog.toml` sorts the built-in ones into a few
+//! categories by how they sound (thocky, clacky, …), which the menu follows.
 
 use std::io;
 use std::path::PathBuf;
@@ -16,8 +17,29 @@ pub const DEFAULT: &str = "cream";
 pub struct PackInfo {
     pub id: String,
     pub name: String,
-    /// In the lineup: shown first, in lineup order.
-    pub featured: bool,
+}
+
+/// A group of packs that sound alike, as the menu shows it.
+pub struct Category {
+    pub name: String,
+    /// A few words on the sound, under the category name.
+    pub about: String,
+    pub packs: Vec<PackInfo>,
+}
+
+/// Packs of your own (recorded or added) that the catalog doesn't list.
+const YOURS: &str = "Your packs";
+
+#[derive(serde::Deserialize)]
+struct CatalogFile {
+    category: Vec<CategoryEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct CategoryEntry {
+    name: String,
+    about: String,
+    switches: Vec<String>,
 }
 
 fn user_dir() -> PathBuf {
@@ -45,17 +67,13 @@ fn user_ids() -> Vec<String> {
         .collect()
 }
 
-fn lineup() -> Vec<String> {
-    #[derive(serde::Deserialize)]
-    struct Lineup {
-        switches: Vec<String>,
-    }
+fn catalog_file() -> Vec<CategoryEntry> {
     PACKS
-        .get_file("lineup.toml")
+        .get_file("catalog.toml")
         .and_then(|f| f.contents_utf8())
-        .and_then(|text| toml::from_str::<Lineup>(text).ok())
-        .map(|l| l.switches)
-        .unwrap_or_else(|| vec![DEFAULT.to_string()])
+        .and_then(|text| toml::from_str::<CatalogFile>(text).ok())
+        .map(|c| c.category)
+        .unwrap_or_default()
 }
 
 /// The pack's display name from its manifest, or its id.
@@ -67,28 +85,33 @@ fn display_name(id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-/// Every available pack: the lineup in order, then the rest by name.
-pub fn catalog() -> Vec<PackInfo> {
+/// Every available pack, by category in catalog order; packs the catalog
+/// doesn't list (your own, or a new one not sorted yet) come last.
+pub fn catalog() -> Vec<Category> {
     let mut ids = embedded_ids();
     for id in user_ids() {
         if !ids.contains(&id) {
             ids.push(id);
         }
     }
-    let lineup = lineup();
-    let mut featured: Vec<PackInfo> = lineup
+    let info = |id: &String| PackInfo { id: id.clone(), name: display_name(id) };
+    let entries = catalog_file();
+    let mut categories: Vec<Category> = entries
         .iter()
-        .filter(|id| ids.contains(id))
-        .map(|id| PackInfo { id: id.clone(), name: display_name(id), featured: true })
+        .map(|c| Category {
+            name: c.name.clone(),
+            about: c.about.clone(),
+            packs: c.switches.iter().filter(|id| ids.contains(id)).map(info).collect(),
+        })
+        .filter(|c| !c.packs.is_empty())
         .collect();
-    let mut rest: Vec<PackInfo> = ids
-        .into_iter()
-        .filter(|id| !lineup.contains(id))
-        .map(|id| PackInfo { name: display_name(&id), id, featured: false })
-        .collect();
-    rest.sort_by_key(|p| p.name.to_lowercase());
-    featured.extend(rest);
-    featured
+    let mut rest: Vec<PackInfo> =
+        ids.iter().filter(|id| !entries.iter().any(|c| c.switches.contains(id))).map(info).collect();
+    if !rest.is_empty() {
+        rest.sort_by_key(|p| p.name.to_lowercase());
+        categories.push(Category { name: YOURS.into(), about: "Recorded or added by you".into(), packs: rest });
+    }
+    categories
 }
 
 pub fn load(id: &str, tone: ToneConfig, seed: u64) -> Result<SamplePack, PackError> {
@@ -136,13 +159,21 @@ mod tests {
     }
 
     #[test]
-    fn lineup_names_real_embedded_packs() {
+    fn catalog_sorts_every_embedded_pack_once() {
         let ids = embedded_ids();
-        let lineup = lineup();
-        assert!(lineup.len() >= 8 && lineup.len() <= 12, "keep the lineup short: {}", lineup.len());
-        assert_eq!(lineup[0], DEFAULT);
-        for id in &lineup {
-            assert!(ids.contains(id), "lineup names {id}, which isn't in packs/");
+        let entries = catalog_file();
+        assert!((4..=7).contains(&entries.len()), "keep categories few: {}", entries.len());
+        let listed: Vec<&String> = entries.iter().flat_map(|c| &c.switches).collect();
+        for id in &ids {
+            let times = listed.iter().filter(|l| **l == id).count();
+            assert_eq!(times, 1, "{id} should be in exactly one category, is in {times}");
         }
+        for id in &listed {
+            assert!(ids.contains(id), "catalog names {id}, which isn't in packs/");
+        }
+        for c in &entries {
+            assert!((3..=8).contains(&c.switches.len()), "{} has {} switches; aim for 3–8", c.name, c.switches.len());
+        }
+        assert!(listed.contains(&&DEFAULT.to_string()));
     }
 }

@@ -1,15 +1,33 @@
 # keymesh
 
-Mechanical keyboard sounds that feel organic. Every keystroke — press and
-release — is shaped by which key you hit, how long you paused, and how fast
-you're typing, so no two strokes sound exactly alike.
+**Make time at your computer feel calmer.**
+
+A computer can be more than a tool you push through. keymesh turns the hours
+you spend at it into a small ritual: a keyboard that sounds alive under your
+fingers, a soft background to settle into, and nothing extra to think about.
+Less noise in your head, more room to focus. Relaxing, satisfying, yours.
+
+It starts with the keyboard: mechanical keyboard sounds that feel organic.
+Every keystroke — press and release — is shaped by which key you hit, how
+long you paused, and how fast you're typing, so no two strokes sound exactly
+alike.
+
+And it's meant to be made together. Every keyboard sounds a little
+different, and anyone can record theirs, tune a switch, or build a new sound
+and share it back, so the library grows with the people who use it. The best
+sounds in keymesh should one day come from its users.
+
+Where it's going: background sounds (rain, a café, a fireplace) and music
+you can change from the notch at the top of a MacBook screen, expanded into
+a small control strip. Mouse and trackpad clicks, too.
 
 Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keymesh-design.md).
 
 ## Status
 
-v0.2.1, macOS only. Menu bar app with 14 built-in switches; the menu shows a
-lineup of 10 (`packs/lineup.toml`) and keeps the rest under *More switches*.
+v0.2.1, macOS only. Menu bar app with built-in switches grouped by how they
+sound — *Creamy*, *Thocky*, *Clacky*, *Clicky* (`packs/catalog.toml`) —
+rather than by name.
 Your own packs go in `~/.config/keymesh/packs/<name>/`. Settings live in
 `~/.config/keymesh/config.toml`.
 
@@ -85,27 +103,49 @@ intensity.
 | `crates/lab` | WAV renderer for listening tests. |
 | `crates/record` | Records your keyboard into a pack. |
 | `app` | Tauri 2 menu bar app. |
-| `packs/` | Built-in switches (each with its LICENSE) and the menu lineup. |
+| `packs/` | Built-in switches (each with its LICENSE) and `catalog.toml`, which sorts them into categories by sound. |
 | `tools/` | Pack importers. |
 
 ## Switches
 
-| Family | Lineup | More switches |
+The menu sorts switches by how they sound, not by name:
+
+| Category | Sounds like | Switches |
 |---|---|---|
-| Linear | Cream, MX Red, Black Ink, Alpaca | MX Black, Red Ink, Tealios |
-| Tactile | Holy Panda, MX Brown | |
-| Clicky | MX Blue, Box Navy | Alps Blue |
-| Iconic | Buckling Spring (Model M), Topre | |
+| Creamy | Smooth, soft and easy on the ears | Cream, MX Red, Holy Panda, Black Ink |
+| Thocky | Deep, round and muted | Topre, Tealios, Red Ink, MX Brown PBT |
+| Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, MX Brown, MX Brown ABS |
+| Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring |
 
 Every pack is brought to the same loudness on load; clicky switches and the
 Model M sit a little louder on purpose (`level_db` in their `pack.toml`).
 
-Sources: [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT) for all
-but MX Red, which comes from [Mechvibes](https://github.com/hainguyents13/mechvibes)
-by Hải Nguyễn (MIT; the author confirmed it covers the recordings in
-[#120](https://github.com/hainguyents13/mechvibes/issues/120)). Each pack folder
-carries its license. `tools/import_mechvibes.py` imports other Mechvibes packs
-whose license covers the audio.
+Sources: [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT), and the
+Cherry MX packs of [Mechvibes](https://github.com/hainguyents13/mechvibes) by
+Hải Nguyễn (MIT; the author confirmed it covers the recordings in
+[#120](https://github.com/hainguyents13/mechvibes/issues/120)). Each pack
+folder carries its license.
+
+## Share a sound
+
+keymesh is collaborative by design: the switch library is meant to grow from
+what people record and build. To add one:
+
+1. **Record it** with `keymesh-record` (above), or bring a pack you made: a
+   folder with `pack.toml` and its WAVs. `keymesh-pack import-mechvibes`
+   converts a Mechvibes pack.
+2. **Check it** sounds clean: `keymesh-pack describe <pack>` (brightness,
+   weight, decay) and `keymesh-pack tail` on a lab render (no glassy ring, no
+   clipping). Listen to it in the lab against a switch you know.
+3. **License it** so others can use it: add a `LICENSE` to the folder. Your
+   own recording can be MIT or CC0; anything else needs a license that allows
+   redistribution (CC0, CC-BY, MIT). No ripped or "no license" audio.
+4. **Open a pull request** adding `packs/<id>/` and placing it in one
+   category of `packs/catalog.toml` — by how it sounds. The tests check every
+   pack loads and sits in exactly one category.
+
+Keep the menu calm: a new sound should be clearly different from the ones in
+its category, or better than the one it replaces.
 
 ## License
 

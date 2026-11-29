@@ -12,6 +12,47 @@ on its own, but the whole stops sounding robotic.
 
 Audience: personal use plus friends. Distributed through Homebrew.
 
+## Why: the computer as a calm place
+
+Working at a computer tends to mean pressure and a head too full of things.
+keymesh's bet is that the same hours can feel like a ritual instead: relaxing
+and satisfying, not just productive. The keyboard sound is the first piece,
+because you touch the keyboard all day. The rest of the experience goes past
+typing:
+
+- **Background sound.** Pick a soft bed to work in — rain, a café, a
+  fireplace, a forest, brown noise — mixed under the keys at a low level,
+  long seamless loops, crossfaded so there's never an audible seam. Sources
+  must be openly licensed (CC0 or similar), same rule as the switches.
+- **The notch as a control strip.** On MacBooks the black notch around the
+  camera expands, on hover, into a small panel: change the music, pick the
+  background sound, switch keyboard sound. Macs without a notch get the same
+  panel as a pill at the top center of the screen.
+- **Mouse and trackpad clicks**, with the same organic variation.
+
+- **Made together.** The sound library is meant to grow from its users:
+  anyone can record their keyboard (`keymesh-record`), build or tune a pack
+  (`keymesh-pack`), and share it back through a pull request with a license
+  that allows redistribution. The catalog stays curated by sound category so
+  more packs never means a harder choice.
+
+Guiding rule for every feature: it should lower the load, never add to it.
+Few choices, sorted by feel (thocky, creamy…), quiet by default, nothing that
+asks for attention.
+
+Notes for later (not built):
+
+- Notch panel: a borderless, transparent, always-on-top window sized and
+  placed from `NSScreen.safeAreaInsets` / `auxiliaryTopLeftArea`, shown on
+  hover. The UI itself follows the owner's own UI flow (Angular), like the
+  rest of the frontend.
+- Music control: macOS 15.4 closed the private MediaRemote API to third-party
+  apps; "now playing" and play/pause/next need another route (AppleScript to
+  Music/Spotify, or the workarounds open source notch apps use). To be
+  researched before promising it.
+- Ambience lives in the engine as a second, looping voice bus with its own
+  volume; it doesn't go through the variation model.
+
 ## v1 scope
 
 - **macOS first.** The code is split by layer so Windows and Linux can come
@@ -276,7 +317,7 @@ etc.), never from how loud the source recording happened to be.
 `Key` carries its position across the keyboard (`x`: −100 left edge … 100
 right edge, centered where the hands meet, between G and H), from a layout
 table in `capture` (`macos_key`). A key's click is quieter in the opposite ear
-by up to `stereo_db` (default 6 dB at the edges; 0 = mono). The shared body
+by up to `stereo_db` (default 3.5 dB at the edges, eased so the outermost keys lean less; 0 = mono). The shared body
 and the travel noise stay centered — the case rings as one object.
 
 ### Level

@@ -1,6 +1,6 @@
 The recordings in this folder come from Mechvibes
 (https://github.com/hainguyents13/mechvibes, soundpacks/keyboard/cherrymx-red-abs),
-sliced into separate press and release takes by tools/import_mechvibes.py.
+sliced into separate press and release takes by keymesh-pack import-mechvibes.
 The author confirmed the MIT license covers these Cherry MX recordings:
 https://github.com/hainguyents13/mechvibes/issues/120
 

@@ -1,0 +1,23 @@
+# The built-in switches, grouped by how they sound rather than by name, in
+# menu order. Every pack in packs/ belongs to exactly one category; packs of
+# your own land under "Your packs".
+
+[[category]]
+name = "Creamy"
+about = "Smooth, soft and easy on the ears"
+switches = ["cream", "mxred", "holypanda", "blackink"]
+
+[[category]]
+name = "Thocky"
+about = "Deep, round and muted"
+switches = ["topre", "turquoise", "redink", "mxbrown-pbt"]
+
+[[category]]
+name = "Clacky"
+about = "Bright and sharp, plastic on plastic"
+switches = ["alpaca", "mxblack", "mxbrown", "mxbrown-abs"]
+
+[[category]]
+name = "Clicky"
+about = "A crisp click on every key"
+switches = ["mxblue", "mxblue-abs", "boxnavy", "alpsblue", "buckling"]

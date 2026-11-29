@@ -90,6 +90,8 @@ pub struct ToneConfig {
     pub partial_click_db: f32,
 
     /// How much quieter a key at the far edge is in the opposite ear (0 = mono).
+    /// The curve eases toward the edges, so keys halfway out keep most of
+    /// their side and the outermost ones don't pull too far.
     pub stereo_db: f32,
 }
 
@@ -107,7 +109,7 @@ impl Default for ToneConfig {
             fusion_click_db: -18.0,
             partial_click_db: -3.0,
 
-            stereo_db: 6.0,
+            stereo_db: 3.5,
         }
     }
 }
@@ -396,8 +398,8 @@ impl SoundSource for SamplePack {
             transient_db: tone.transient_db * n * (1.0 - partial),
             offset_ms,
             length: 1.0 - 0.4 * partial,
-            left: db_to_gain(-tone.stereo_db * pan.max(0.0)),
-            right: db_to_gain(-tone.stereo_db * (-pan).max(0.0)),
+            left: db_to_gain(-tone.stereo_db * side(pan)),
+            right: db_to_gain(-tone.stereo_db * side(-pan)),
         }
     }
 
@@ -407,6 +409,13 @@ impl SoundSource for SamplePack {
 }
 
 /// Average loudness of a group's hits (RMS over 10 ms from the peak).
+/// How far a key at `pan` (−1 left … 1 right) leans to the right, 0..1:
+/// rises quickly near the center and flattens toward the edge.
+fn side(pan: f32) -> f32 {
+    let p = pan.clamp(0.0, 1.0);
+    1.0 - (1.0 - p) * (1.0 - p)
+}
+
 fn loudness(samples: &[Sample]) -> f32 {
     let values: Vec<f32> = samples
         .iter()
@@ -716,14 +725,23 @@ mod tests {
     }
 
     #[test]
+    fn edge_keys_lean_less_than_a_straight_line_would() {
+        // Halfway out keeps 75% of the edge's lean; the edge itself is the cap.
+        assert!((side(0.5) - 0.75).abs() < 1e-6);
+        assert_eq!(side(1.0), 1.0);
+        assert_eq!((side(0.0), side(-0.7)), (0.0, 0.0));
+    }
+
+    #[test]
     fn keys_sound_from_where_they_sit() {
         let mut pack = pack_with(BASIC, ToneConfig::default());
         let s = stroke(StrokeKind::Press, 1.0);
         let right = pack.voice(LETTER.at(100), &s);
         let left = pack.voice(LETTER.at(-100), &s);
         let center = pack.voice(SPACE, &s);
-        assert!((20.0 * right.left.log10() + 6.0).abs() < 1e-3 && right.right == 1.0);
-        assert!((20.0 * left.right.log10() + 6.0).abs() < 1e-3 && left.left == 1.0);
+        let edge_db = ToneConfig::default().stereo_db;
+        assert!((20.0 * right.left.log10() + edge_db).abs() < 1e-3 && right.right == 1.0);
+        assert!((20.0 * left.right.log10() + edge_db).abs() < 1e-3 && left.left == 1.0);
         assert_eq!((center.left, center.right), (1.0, 1.0));
 
         let mut mono = pack_with(BASIC, ToneConfig { stereo_db: 0.0, ..ToneConfig::default() });
@@ -739,7 +757,7 @@ mod tests {
         mixer.start(&spec);
         let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
         mixer.render_stereo(&mut l, &mut r);
-        assert!(energy(&r) > energy(&l) * 3.0, "right {} vs left {}", energy(&r), energy(&l));
+        assert!(energy(&r) > energy(&l) * 2.0, "right {} vs left {}", energy(&r), energy(&l)); // 3.5 dB ≈ 2.2×
     }
 
     #[test]
