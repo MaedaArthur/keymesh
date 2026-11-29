@@ -206,6 +206,11 @@ pub struct PackReport {
     pub calibration_db: Vec<(String, f32)>,
     /// Gain applied to the whole pack to reach the shared target, in dB.
     pub pack_gain_db: f32,
+    /// Groups whose sound ran much longer or shorter than the letters' and
+    /// were evened out: (group, its length, the letters', what was done).
+    pub duration_fixes: Vec<(String, f32, f32, &'static str)>,
+    /// How long each group rings once loaded (median over its takes, ms).
+    pub group_ms: Vec<(String, f32)>,
 }
 
 pub struct SamplePack {
@@ -275,6 +280,13 @@ impl SamplePack {
         if !press_rec.iter().any(|(g, _)| *g == Group::Generic) {
             return Err(PackError::Manifest("[press] needs a non-empty `generic` list".into()));
         }
+        let mut duration_fixes = Vec::new();
+        even_out_durations("press", &mut press_rec, &mut duration_fixes);
+        even_out_durations("release", &mut release_rec, &mut duration_fixes);
+        let group_ms = [("press", &press_rec), ("release", &release_rec)]
+            .iter()
+            .flat_map(|(kind, recs)| recs.iter().map(move |(g, s)| (format!("{kind}.{}", g.name()), median_ms(s))))
+            .collect();
 
         // Each group calibrated against its generic; then the pack to the target.
         let group_gain_db = |recs: &[(Group, Vec<Sample>)]| -> Vec<f32> {
@@ -355,7 +367,7 @@ impl SamplePack {
             tone,
             round_robin: true,
             rng: SmallRng::seed_from_u64(seed),
-            report: PackReport { calibration_db, pack_gain_db },
+            report: PackReport { calibration_db, pack_gain_db, duration_fixes, group_ms },
         })
     }
 
@@ -433,6 +445,69 @@ impl SoundSource for SamplePack {
 fn side(pan: f32) -> f32 {
     let p = pan.clamp(0.0, 1.0);
     1.0 - (1.0 - p) * (1.0 - p)
+}
+
+/// Space, enter and the rest should ring about as long as a letter, or typing
+/// stops flowing: a spacebar that is over in half the time pokes out. Longer
+/// than this many letters is faded down to `TRIM_TO`; shorter than `TOO_SHORT`
+/// plays the letters' sound instead.
+const TOO_LONG: f32 = 1.3;
+const TRIM_TO: f32 = 1.15;
+const TOO_SHORT: f32 = 0.65;
+const TRIM_FADE_MS: f32 = 25.0;
+
+fn median_ms(samples: &[Sample]) -> f32 {
+    let mut ms: Vec<f32> = samples.iter().map(sounding_ms).collect();
+    ms.sort_by(f32::total_cmp);
+    ms[ms.len() / 2]
+}
+
+fn even_out_durations(kind: &str, recs: &mut Vec<(Group, Vec<Sample>)>, fixes: &mut Vec<(String, f32, f32, &'static str)>) {
+    let Some(letters) = recs.iter().find(|(g, _)| *g == Group::Generic).map(|(_, s)| median_ms(s)) else { return };
+    recs.retain_mut(|(group, samples)| {
+        if *group == Group::Generic {
+            return true;
+        }
+        let ms = median_ms(samples);
+        let name = format!("{kind}.{}", group.name());
+        if ms < letters * TOO_SHORT {
+            fixes.push((name, ms, letters, "plays the letters' sound"));
+            return false;
+        }
+        if ms > letters * TOO_LONG {
+            for s in samples.iter_mut() {
+                let onset = sound_start(&s.data, s.rate);
+                let keep = onset + (s.rate as f32 * letters * TRIM_TO / 1000.0) as usize;
+                if keep < s.data.len() {
+                    s.data.truncate(keep);
+                    s.data = fade_out(std::mem::take(&mut s.data), s.rate, TRIM_FADE_MS);
+                }
+            }
+            fixes.push((name, ms, letters, "faded out sooner"));
+        }
+        true
+    });
+}
+
+/// From the first to the last millisecond within 40 dB of the loudest one
+/// (RMS over 1 ms, closer to what the ear follows than single samples).
+fn sounding_ms(s: &Sample) -> f32 {
+    let (first, last) = sounding_span(&s.data, s.rate);
+    (last - first) as f32 * 1000.0 / s.rate as f32
+}
+
+fn sound_start(data: &[f32], rate: u32) -> usize {
+    sounding_span(data, rate).0
+}
+
+/// First and last sample of the sounding part (see [`sounding_ms`]).
+fn sounding_span(data: &[f32], rate: u32) -> (usize, usize) {
+    let w = (rate as usize / 1000).max(1);
+    let env: Vec<f32> = data.chunks(w).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect();
+    let threshold = env.iter().copied().fold(0.0, f32::max) * 0.01;
+    let first = env.iter().position(|&e| e >= threshold).unwrap_or(0);
+    let last = env.iter().rposition(|&e| e >= threshold).unwrap_or(first);
+    (first * w, ((last + 1) * w).min(data.len()))
 }
 
 fn loudness(samples: &[Sample]) -> f32 {
@@ -574,6 +649,20 @@ mod tests {
         cursor.into_inner()
     }
 
+    /// A hit that rings about three times as long as `click_wav`'s.
+    fn slow_wav(seed: u64, len: usize) -> Vec<u8> {
+        let mut rng = SmallRng::seed_from_u64(seed);
+        let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut cursor = Cursor::new(Vec::new());
+        let mut w = hound::WavWriter::new(&mut cursor, spec).unwrap();
+        for i in 0..len {
+            let x: f32 = rng.random_range(-1.0..1.0);
+            w.write_sample((x * (-(i as f32) / 1800.0).exp() * 9_000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        cursor.into_inner()
+    }
+
     fn pack_with(manifest: &'static str, tone: ToneConfig) -> SamplePack {
         let read = move |path: &str| -> io::Result<Vec<u8>> {
             match path {
@@ -585,6 +674,8 @@ mod tests {
                 "late.wav" => Ok(click_wav(6, 5000, 1800, 1.0, false)),
                 "cut.wav" => Ok(click_wav(7, 3000, 0, 1.0, true)),
                 "r.wav" => Ok(click_wav(4, 2000, 0, 0.7, false)),
+                "long.wav" => Ok(slow_wav(8, 9000)),
+                "short.wav" => Ok(click_wav(9, 800, 0, 1.0, false)),
                 _ => Err(io::ErrorKind::NotFound.into()),
             }
         };
@@ -798,6 +889,19 @@ mod tests {
         let _ = pack.voice(LETTER, &up);
         let _ = pack.voice(SPACE, &up);
         assert!(pack.has_derived_releases());
+    }
+
+    #[test]
+    fn a_spacebar_rings_about_as_long_as_a_letter() {
+        let manifest = "name = \"T\"\n[press]\ngeneric = [\"a.wav\", \"b.wav\"]\nspace = [\"long.wav\"]\nenter = [\"short.wav\"]\n";
+        let pack = pack_with(manifest, ToneConfig::default());
+        let ms = |g: Group| sounding_ms(&Sample { data: pack.bank.data(pack.press[&g].ids[0]).to_vec(), rate: RATE });
+        let letters = ms(Group::Generic);
+        let space = ms(Group::Space);
+        assert!(space <= letters * TRIM_TO + 1.0, "space {space} ms vs letters {letters} ms");
+        assert!(!pack.press.contains_key(&Group::Enter), "a too-short enter plays the letters");
+        let fixes: Vec<&str> = pack.report().duration_fixes.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(fixes, ["press.space", "press.enter"]);
     }
 
     #[test]

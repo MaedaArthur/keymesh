@@ -404,6 +404,24 @@ Best path: record real ones with `keymesh-record`.
 Packs carry a `level_db` for character on top of the shared loudness:
 clicky and Model M +2–3 dB, Topre and Alpaca −2 dB.
 
+## Every key rings about as long (v0.4)
+
+A spacebar that is over in half the time of a letter breaks the flow of
+typing (the user's words: it "pokes the brain"). Two fixes:
+
+- **Import.** Stabilized keys (space, enter, backspace, shift) are a soft
+  touch, the hit ~30 ms later, then stabilizer rattle. The letters' event
+  finder took the end of the touch for the end of the press and the rattle
+  for the release, so MX Red's space press was 28 ms against 56 for letters.
+  `events_stabilized` takes the press peak in the first 50 ms and the release
+  as the loudest event 60 ms or more after it. Letters keep the old finder;
+  their files are byte-identical.
+- **Load.** Each group's ring time (1 ms RMS, within 40 dB of its peak) is
+  compared with the letters' of the same kind: over 1.3× is faded out at
+  1.15×; under 0.65× plays the letters' sound instead. `keymesh-lab
+  --analyze` prints every group's ring time and each fix. After this, no
+  group of any built-in pack is outside 0.65–1.3× of its letters.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

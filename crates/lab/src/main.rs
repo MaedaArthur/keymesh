@@ -129,6 +129,11 @@ fn analyze(pack: &Path) -> Result<()> {
     for (group, db) in &pack.report().calibration_db {
         println!("  {group:<20} {db:+.1} dB");
     }
+    let lengths: Vec<String> = pack.report().group_ms.iter().map(|(g, ms)| format!("{g} {ms:.0}")).collect();
+    println!("  rings (ms): {}", lengths.join(", "));
+    for (group, ms, letters, done) in &pack.report().duration_fixes {
+        println!("  {group:<20} rang {ms:.0} ms vs the letters' {letters:.0} ms: {done}");
+    }
     Ok(())
 }
 

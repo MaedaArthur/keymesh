@@ -15,7 +15,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::audio::{RATE, read_any, write_wav};
-use crate::dsp::{envelope, linspace, median, quantile};
+use crate::dsp::{argmax, envelope, linspace, median, quantile};
 
 /// Samples in one millisecond-wide envelope window.
 const ENV: usize = (RATE / 1000) as usize;
@@ -95,10 +95,13 @@ pub fn slices(config: &serde_json::Value) -> Result<Vec<Slice>> {
         .collect())
 }
 
+/// Press onset, quiet point and release onset (samples), as the finders return them.
+pub type Events = Option<(usize, usize, Option<usize>)>;
+
 /// Press onset, where the press has died down (its quietest point before
 /// anything else starts), and the release onset if any, in samples.
 /// `None` when the segment holds no sound above the floor.
-pub fn events(seg: &[f64], floor: f64) -> Option<(usize, usize, Option<usize>)> {
+pub fn events(seg: &[f64], floor: f64) -> Events {
     let env = envelope(seg, ENV, 0.0);
     let top = env.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let press = env.iter().position(|v| *v > (floor * 10.0).max(top * 0.2))?;
@@ -114,6 +117,35 @@ pub fn events(seg: &[f64], floor: f64) -> Option<(usize, usize, Option<usize>)> 
         }
     }
     Some((press * ENV, seg.len(), None))
+}
+
+/// [`events`] for the big stabilized keys (space, enter, backspace, shift).
+/// Their press is a soft touch, the hit ~30 ms later, then the stabilizer
+/// rattling until the finger lifts, and the first rise after the touch is
+/// not the release. Here the press peak is the loudest point of its first
+/// 50 ms, and the release is the loudest event 60 ms or more after it,
+/// starting where it climbs past a fifth of its own peak.
+pub fn events_stabilized(seg: &[f64], floor: f64) -> Events {
+    let env = envelope(seg, ENV, 0.0);
+    let top = env.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let press = env.iter().position(|v| *v > (floor * 10.0).max(top * 0.2))?;
+    let hit = press + argmax(&env[press..(press + 50).min(env.len())]);
+    let from = hit + 60;
+    if from >= env.len() {
+        return Some((press * ENV, seg.len(), None));
+    }
+    let release_peak = from + argmax(&env[from..]);
+    let lowest = env[hit..release_peak].iter().copied().fold(f64::INFINITY, f64::min);
+    let level = env[release_peak];
+    if level <= (lowest * 4.0).max(top * 0.1).max(floor * 8.0) {
+        return Some((press * ENV, seg.len(), None));
+    }
+    let mut onset = release_peak;
+    while onset > from && env[onset - 1] > level * 0.2 {
+        onset -= 1;
+    }
+    let quiet = (hit..onset).fold(hit, |q, i| if env[i] < env[q] { i } else { q });
+    Some((press * ENV, quiet * ENV, Some(onset * ENV)))
 }
 
 /// Cuts `x[start..end]` (clamped to the signal) with a 1 ms fade in and an 8 ms fade out.
@@ -175,7 +207,8 @@ pub fn import(pack: &Path, out: &Path, name: &str) -> Result<()> {
         let (a, b) = (ms(s.start_ms), ms(s.end_ms));
         let len = x.len() as i64;
         let limit = if s.next_ms.is_infinite() { len } else { len.min(ms(s.next_ms) - ms(5.0)) };
-        let Some((p, r)) = stroke(&x, a, b, limit, floor) else { continue };
+        let find = if group == "generic" { events } else { events_stabilized };
+        let Some((p, r)) = stroke(&x, a, b, limit, floor, find) else { continue };
         press.entry(group).or_default().push(p);
         if let Some(r) = r {
             release.entry(group).or_default().push(r);
@@ -188,11 +221,18 @@ pub fn import(pack: &Path, out: &Path, name: &str) -> Result<()> {
 
 /// One recorded stroke in `x[a..b]` cut into its press and, if heard, its
 /// release. Nothing past `limit` is used (where the next stroke starts).
-pub fn stroke(x: &[f64], a: i64, b: i64, limit: i64, floor: f64) -> Option<(Vec<f64>, Option<Vec<f64>>)> {
+pub fn stroke(
+    x: &[f64],
+    a: i64,
+    b: i64,
+    limit: i64,
+    floor: f64,
+    find: fn(&[f64], f64) -> Events,
+) -> Option<(Vec<f64>, Option<Vec<f64>>)> {
     let ms = |v: f64| (RATE as f64 * v / 1000.0) as i64;
     let lo = (a.max(0) as usize).min(x.len());
     let seg = &x[lo..(b.max(0) as usize).min(x.len()).max(lo)];
-    let (p, quiet, r) = events(seg, floor)?;
+    let (p, quiet, r) = find(seg, floor)?;
     let (p, quiet) = (p as i64, quiet as i64);
     // The press ends where it has died down, before the finger lifts.
     let p_end = (a + quiet + ms(5.0)).min(a + p + ms(150.0)).min(limit);
@@ -253,6 +293,39 @@ pub fn toml_string(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A spacebar: a soft touch, the hit 25 ms later, stabilizer rattle, the release.
+    fn spacebar() -> Vec<f64> {
+        let mut x = vec![0.0; RATE as usize / 4];
+        let mut add = |at_ms: usize, len_ms: usize, amp: f64| {
+            let a = at_ms * ENV;
+            for (i, v) in x[a..a + len_ms * ENV].iter_mut().enumerate() {
+                *v += amp * (i as f64 * 0.6).sin() * (-(i as f64) / (len_ms * ENV) as f64 * 3.0).exp();
+            }
+        };
+        add(5, 15, 0.25);
+        add(30, 25, 1.0);
+        for at in [65, 80, 95, 110] {
+            add(at, 8, 0.12);
+        }
+        add(150, 30, 0.5);
+        x
+    }
+
+    #[test]
+    fn a_spacebar_s_rattle_is_not_its_release() {
+        let x = spacebar();
+        let (press, quiet, release) = events_stabilized(&x, 1e-5).unwrap();
+        let ms = |s: usize| s / ENV;
+        assert!(ms(press) <= 6, "press at {} ms", ms(press));
+        let r = ms(release.expect("a release"));
+        assert!((145..=152).contains(&r), "release at {r} ms");
+        // The press ends at the lull after the hit, before the rattle.
+        assert!(ms(quiet) > 45 && ms(quiet) < 66, "quiet at {} ms", ms(quiet));
+        // The letters' finder stops at the touch and calls the hit or the rattle the release.
+        let (_, _, early) = events(&x, 1e-5).unwrap();
+        assert!(ms(early.unwrap()) < 140);
+    }
 
     /// 1 ms-resolution burst of `ms` milliseconds at `amp`, starting at `at_ms`.
     fn burst(x: &mut [f64], at_ms: usize, ms: usize, amp: f64) {
