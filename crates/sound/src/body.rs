@@ -30,7 +30,17 @@ const MAX_T60: f32 = 1.0;
 const MAX_ANALYZED_T60: f32 = 0.3;
 /// Below this, short recordings show mic rumble more than the case.
 const LOWEST_MODE_HZ: f32 = 150.0;
-const HIGHEST_MODE_HZ: f32 = 7000.0;
+/// Above this a keyboard case doesn't ring as a tone; high modes made every
+/// stroke sound like struck glass.
+const HIGHEST_MODE_HZ: f32 = 1200.0;
+/// Widest a resonance may be: a damped case, not a bell. Also bounds decay:
+/// at 1 kHz a Q of 10 rings for ~22 ms.
+const MAX_Q: f32 = 10.0;
+
+/// Longest decay a mode at `freq` may have under `MAX_Q`.
+fn max_t60(freq: f32) -> f32 {
+    MAX_Q * 1000f32.ln() / (PI * freq.max(1.0))
+}
 
 impl BodyModel {
     /// Tuned copy: `tune` scales frequencies, `decay` scales decay times,
@@ -51,9 +61,8 @@ impl BodyModel {
         BodyModel {
             modes: vec![
                 Mode { freq: 190.0, t60: 0.09, gain: 1.0 },
-                Mode { freq: 430.0, t60: 0.06, gain: 0.7 },
-                Mode { freq: 950.0, t60: 0.04, gain: 0.5 },
-                Mode { freq: 2100.0, t60: 0.025, gain: 0.3 },
+                Mode { freq: 430.0, t60: 0.05, gain: 0.7 },
+                Mode { freq: 950.0, t60: 0.02, gain: 0.4 },
             ],
             level: 1.0,
             reference: 0.1,
@@ -79,7 +88,7 @@ impl Body {
             .filter(|m| m.freq > 20.0 && m.freq < r * 0.45)
             .map(|m| {
                 // A resonance decaying 60 dB in t60 has Q = π·f·t60 / ln(1000).
-                let q = (PI * m.freq * m.t60 / 1000f32.ln()).clamp(0.5, 400.0);
+                let q = (PI * m.freq * m.t60 / 1000f32.ln()).clamp(0.5, MAX_Q);
                 (Biquad::band_pass(r, m.freq, q), m.gain)
             })
             .collect();
@@ -176,7 +185,7 @@ pub fn analyze(tails: &[(&[f32], u32, usize)]) -> Vec<Mode> {
                 .filter_map(|&(data, rate, start)| decay_time(&data[start.min(data.len())..], rate, freq))
                 .collect();
             let t60 = if t60s.is_empty() { overall } else { t60s.iter().sum::<f32>() / t60s.len() as f32 };
-            Mode { freq, t60: t60.clamp(MIN_T60, ceiling), gain: (power[k] / top).sqrt() }
+            Mode { freq, t60: t60.clamp(MIN_T60, ceiling.min(max_t60(freq))), gain: (power[k] / top).sqrt() }
         })
         .collect()
 }
@@ -240,11 +249,21 @@ mod tests {
 
     #[test]
     fn analysis_finds_the_ringing_mode_and_its_decay() {
-        let data = ringing(440.0, 0.12, 44_100, 0.1);
+        let data = ringing(300.0, 0.07, 44_100, 0.1);
         let modes = analyze(&[(&data, 44_100, 0)]);
         let m = modes.iter().max_by(|a, b| a.gain.total_cmp(&b.gain)).unwrap();
-        assert!((m.freq - 440.0).abs() < 440.0 * 0.03, "freq {}", m.freq);
-        assert!((m.t60 - 0.12).abs() < 0.04, "t60 {}", m.t60);
+        assert!((m.freq - 300.0).abs() < 300.0 * 0.03, "freq {}", m.freq);
+        assert!((m.t60 - 0.07).abs() < 0.025, "t60 {}", m.t60);
+    }
+
+    #[test]
+    fn no_glassy_modes() {
+        // A long, high ringing tone in the recording must not become a bell.
+        let data = ringing(4700.0, 0.3, 44_100, 0.1);
+        for m in analyze(&[(&data, 44_100, 0)]) {
+            assert!(m.freq <= HIGHEST_MODE_HZ * 1.01, "mode at {} Hz", m.freq);
+            assert!(m.t60 <= max_t60(m.freq) + 1e-6);
+        }
     }
 
     #[test]

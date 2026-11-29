@@ -261,12 +261,15 @@ const DERIVED_RATE: f32 = 1.15;
 const DERIVED_DB: f32 = -3.0;
 /// Recorded lead-in kept before the hit, at most.
 const LEAD_IN_MS: f32 = 6.0;
-/// How much of the recording after the hit belongs to the click.
-const CLICK_AFTER_PEAK_MS: f32 = 8.0;
-const CLICK_FADE_MS: f32 = 4.0;
+/// How much of the recording after the hit belongs to the click: enough to
+/// keep the recording's own high-frequency texture.
+const CLICK_AFTER_PEAK_MS: f32 = 30.0;
+const CLICK_FADE_MS: f32 = 12.0;
 /// Window after the click used to calibrate the body's level.
 const BODY_WINDOW_MS: f32 = 25.0;
 const MAX_CALIBRATION_DB: f32 = 18.0;
+/// The body supports the click; its peak never goes above this share of it.
+const BODY_MAX_RELATIVE_PEAK: f32 = 0.35;
 const SINGLE_TAKE_OFFSET_MS: f32 = 1.5;
 
 /// A decoded recording, split at its hit.
@@ -494,8 +497,11 @@ fn calibrate_body(modes: Vec<Mode>, recording: &Recording, click: &Sample) -> Bo
         let sim_peak = simulated.iter().fold(0f32, |m, v| m.max(v.abs()));
         0.2 * click_peak / sim_peak.max(1e-9)
     };
-    let peak = simulated.iter().fold(0f32, |m, v| m.max(v.abs())) * level;
-    BodyModel { modes: unit.modes, level, reference: peak.max(1e-6) }
+    // A bounce or rattle right after the click can inflate the match; cap it.
+    let click_peak = click.data.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let sim_peak = simulated.iter().fold(0f32, |m, v| m.max(v.abs())).max(1e-9);
+    let level = level.min(BODY_MAX_RELATIVE_PEAK * click_peak / sim_peak);
+    BodyModel { modes: unit.modes, level, reference: (sim_peak * level).max(1e-6) }
 }
 
 /// Average loudness of a group's hits (RMS over the first 10 ms of the click).
@@ -821,6 +827,13 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
         mixer.render_stereo(&mut l, &mut r);
         assert!(energy(&r) > energy(&l) * 1.5, "right {} vs left {}", energy(&r), energy(&l));
+    }
+
+    #[test]
+    fn body_never_outweighs_the_click() {
+        let pack = pack_with(BASIC, ToneConfig::default());
+        let click = pack.bank.data(pack.press[&Group::Generic].ids[0]);
+        assert!(pack.body().reference <= BODY_MAX_RELATIVE_PEAK * peak(click) + 1e-6);
     }
 
     #[test]

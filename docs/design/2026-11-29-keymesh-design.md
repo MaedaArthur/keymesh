@@ -287,8 +287,14 @@ perceived level back in line; peaks stay below −3 dB.
 
 ### Body analysis, as built
 
-Modes are searched between 150 Hz and 7 kHz (below that, these short
-recordings show mic rumble). Each mode's decay is fitted on the part of the
+Modes are searched between 150 Hz and **1.2 kHz** (below that, these short
+recordings show mic rumble). A first build searched up to 7 kHz: high, long,
+nearly pure modes (Cream: 3.1–5.3 kHz ringing up to 0.28 s) made every stroke
+sound like **struck glass** — tail peakiness 55–69 dB vs 30–38 dB in v0.1.
+Now each resonance's Q is capped at 10 (a damped case, not a bell: ~22 ms at
+1 kHz), the click keeps 30 ms of the recording after the hit (its own
+high-frequency texture), and the body's peak never exceeds 35 % of the
+click's. Tail peakiness is 20–24 dB across seven packs. Each mode's decay is fitted on the part of the
 tail before any second event (a bounce raises the level again — Cream has one
 at ~36 ms), only trusted on a good fit, and capped at 2.5× the tail's overall
 decay and 0.3 s. `keymesh-lab --pack <dir> --analyze` prints the result as a
