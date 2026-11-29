@@ -185,6 +185,79 @@ Where the first build departs from or refines the design above:
 - **Not yet done:** Homebrew formula and `.app` bundle; end-to-end latency
   measurement (the stream runs with a 128-frame buffer, ~2.7 ms at 48 kHz).
 
+## v0.2 — one keyboard, not one keyboard per key
+
+Feedback from using v0.1, with what we measured:
+
+| Problem heard | Cause found |
+|---|---|
+| Overlapping strokes sound like a separate keyboard per key; fast typing gets muddy. | Every sample carries its own case/plate resonance, each recorded separately; overlaps sum N unrelated tails. |
+| Simultaneous keys all click; on a real board some merge into one fuller hit. | Every press always plays a full, independent click. |
+| The sound "dies" abruptly at the end (very audible on `cream-deep`, `topre`). | kbsim recordings are truncated mid-decay: their last 3 ms are still at −22 to −42 dB below peak (a natural tail is below −60 dB). The voice stops when the file ends. |
+| Fast two-finger Backspace gets disproportionately loud and smeared. | Not the model (peaks drop ~4 dB in that burst). kbsim levels are uncalibrated between keys — Cream's Backspace press is **+13 dB** over a letter, Topre's Space **+19 dB** — and Backspace has a single take, so it repeats the same loud sample. |
+
+### Two layers: key click + shared body (decided: modal resonator)
+
+Each stroke is split into:
+
+- **Click** — per key: the first ~10–15 ms of the sample (windowed, with a short
+  fade), still chosen per group/take and shaped by intensity as today.
+- **Body** — one for the whole keyboard: a bank of 3–6 resonant modes
+  (frequency, decay time, gain), like the case and plate. A stroke does not
+  play a tail; it **excites the same resonator**, using its click as the
+  excitation signal scaled by how much energy goes to the body.
+
+Consequences: overlapping strokes add energy coherently to one object; tails
+always decay exponentially to silence (no more cut endings); tail length is a
+per-pack knob. **Energy cap:** excitation is reduced as the body's current
+energy rises (soft saturation), so bursts don't build into a wall.
+
+Body modes per pack come from analyzing the tail of its samples
+(`keymesh-lab analyze <pack>` → a `[body]` section in `pack.toml`, editable by
+ear). The same resonator is the foundation for synthesized switches later: a
+new switch = a click character + a set of body modes.
+
+The resonator runs inside the mixer (one per output, cheap: a few biquads per
+sample). `VoiceSpec` gains a `body` share; the mixer feeds each click × share
+into the resonator.
+
+### Fusion of near-simultaneous strokes
+
+`Stroke` gains `fusion: 0..=1`, from the gap to the previous stroke of the
+same kind on *any* key:
+
+| Gap | fusion | Effect |
+|---|---|---|
+| ≤ 10 ms | 1 | Click almost silent (−18 dB); the energy goes to the body. |
+| 10–30 ms | 1 → 0 | Click progressively softer; the rest goes to the body. |
+| > 30 ms | 0 | Normal stroke. |
+
+Causal: the first key always plays at once (no added latency); later keys
+fuse into it. Same rule for releases.
+
+### Same key repeated fast
+
+A new layer in `variation`: presses of the **same key** less than ~150 ms
+apart are partial strokes (the finger doesn't travel the full way):
+−0.05 → −0.15 intensity and a shorter click. Single-take groups get a
+per-stroke micro start offset (0–1.5 ms into the click) so repeats aren't
+sample-identical.
+
+### Level calibration
+
+On load, each group's click is normalized to the generic group's loudness.
+Differences between keys come **only** from the model's rules (space +0.15,
+etc.), never from how loud the source recording happened to be.
+
+### Validation
+
+- Lab scenarios added: `rollover` (fast typing with overlapping holds),
+  `chord` (3–5 keys within 0–20 ms), `repeat` (one key, two fingers, ~95 ms).
+  Before/after renders for A/B.
+- Tests: fusion values by gap; repeated-key softening; calibrated groups
+  within ±1 dB; body energy bounded under a 200-key burst; a single stroke's
+  tail decays below −60 dB; any overlap uses exactly one body.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary
