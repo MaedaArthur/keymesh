@@ -8,8 +8,9 @@ Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keym
 
 ## Status
 
-v0.2.1, macOS only. Menu bar app with one built-in switch (Cream, linear); more
-packs can go in `~/.config/keymesh/packs/<name>/`. Settings live in
+v0.2.1, macOS only. Menu bar app with 14 built-in switches; the menu shows a
+lineup of 10 (`packs/lineup.toml`) and keeps the rest under *More switches*.
+Your own packs go in `~/.config/keymesh/packs/<name>/`. Settings live in
 `~/.config/keymesh/config.toml`.
 
 Near-simultaneous keys fuse, fast repeats of one key get lighter, levels are
@@ -84,9 +85,28 @@ intensity.
 | `crates/lab` | WAV renderer for listening tests. |
 | `crates/record` | Records your keyboard into a pack. |
 | `app` | Tauri 2 menu bar app. |
-| `packs/cream` | Default pack (from kbsim, MIT — see its LICENSE). |
+| `packs/` | Built-in switches (each with its LICENSE) and the menu lineup. |
+| `tools/` | Pack importers. |
+
+## Switches
+
+| Family | Lineup | More switches |
+|---|---|---|
+| Linear | Cream, MX Red, Black Ink, Alpaca | MX Black, Red Ink, Tealios |
+| Tactile | Holy Panda, MX Brown | |
+| Clicky | MX Blue, Box Navy | Alps Blue |
+| Iconic | Buckling Spring (Model M), Topre | |
+
+Every pack is brought to the same loudness on load; clicky switches and the
+Model M sit a little louder on purpose (`level_db` in their `pack.toml`).
+
+Sources: [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT) for all
+but MX Red, which comes from [Mechvibes](https://github.com/hainguyents13/mechvibes)
+by Hải Nguyễn (MIT; the author confirmed it covers the recordings in
+[#120](https://github.com/hainguyents13/mechvibes/issues/120)). Each pack folder
+carries its license. `tools/import_mechvibes.py` imports other Mechvibes packs
+whose license covers the audio.
 
 ## License
 
-[MIT](LICENSE). The Cream recordings come from
-[kbsim](https://github.com/tplai/kbsim) by Thomas Lai, also MIT.
+[MIT](LICENSE). Sound recordings: see *Switches* above.

@@ -333,6 +333,36 @@ output and its delay (`playback − callback` from cpal: buffer + device latency
 + safety offset; it doesn't include CoreAudio's stream latency, ~14 ms on
 built-in speakers) and warns above 60 ms.
 
+## Switch catalog (v0.3)
+
+The user asked for a short list, not an endless one: the menu shows a
+**lineup of 10** (`packs/lineup.toml`), one to four per family; the rest sits
+under *More switches*. All 14 built-in packs are embedded (1.9 MB).
+
+Targets came from a survey of the most famous switches (sales rankings,
+reviewer picks, history). Sources had to license the audio for an MIT
+project:
+
+- **kbsim** (MIT): 13 switches, real press and release, 5 takes for letters.
+- **Mechvibes** Cherry MX packs (MIT; the author confirmed it covers the
+  recordings, mechvibes#120): **MX Red**. Each key slice holds one stroke with
+  a real release ~100–150 ms in; the config's half-split doesn't follow the
+  sound, so `tools/import_mechvibes.py` finds both onsets, ends presses at
+  their quiet point (before the finger-lift rustle) and lets releases ring
+  past the slice.
+- **Freesound CC0** recordings were tried for the missing families and
+  dropped: MX Silent (too quiet over the noise to tell presses from
+  releases), MacBook Air (keys too quiet for the mic 32 cm away), Logitech
+  K811 (typing too dense, desk thump dominates). A reconstructed silent
+  switch was not attempted: the only references weren't clean enough to aim
+  at, and guessing timbre is what produced the glass and the muffled thock.
+
+**Gaps:** silent, laptop/scissor, Gateron Oil King, Boba U4T, typewriter.
+Best path: record real ones with `keymesh-record`.
+
+Packs carry a `level_db` for character on top of the shared loudness:
+clicky and Model M +2–3 dB, Topre and Alpaca −2 dB.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

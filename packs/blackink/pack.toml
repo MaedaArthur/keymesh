@@ -1,0 +1,14 @@
+name = "Black Ink"
+description = "Sharp, poppy linear clack."
+
+[press]
+backspace = ["press/BACKSPACE.wav"]
+enter = ["press/ENTER.wav"]
+generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav", "press/GENERIC_R4.wav"]
+space = ["press/SPACE.wav"]
+
+[release]
+backspace = ["release/BACKSPACE.wav"]
+enter = ["release/ENTER.wav"]
+generic = ["release/GENERIC.wav"]
+space = ["release/SPACE.wav"]

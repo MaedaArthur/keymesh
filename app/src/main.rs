@@ -202,24 +202,31 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         notices.push(disabled(app, &format!("⚠️ {w}"))?);
     }
 
+    let sep = || PredefinedMenuItem::separator(app);
     let sound = CheckMenuItem::with_id(app, "toggle", "Sound on", true, config.enabled, None::<&str>)?;
     let current_volume = (config.volume * 100.0).round() as u32;
     let volume_items = VOLUMES
         .iter()
         .map(|v| CheckMenuItem::with_id(app, format!("vol:{v}"), format!("{v}%"), true, *v == current_volume, None::<&str>))
         .collect::<tauri::Result<Vec<_>>>()?;
-    let pack_items = packs::list()
-        .iter()
-        .map(|name| CheckMenuItem::with_id(app, format!("pack:{name}"), title_case(name), true, *name == pack_name, None::<&str>))
-        .collect::<tauri::Result<Vec<_>>>()?;
+    let catalog = packs::catalog();
+    let check = |p: &packs::PackInfo| {
+        CheckMenuItem::with_id(app, format!("pack:{}", p.id), &p.name, true, p.id == pack_name, None::<&str>)
+    };
+    let featured = catalog.iter().filter(|p| p.featured).map(check).collect::<tauri::Result<Vec<_>>>()?;
+    let others = catalog.iter().filter(|p| !p.featured).map(check).collect::<tauri::Result<Vec<_>>>()?;
     let volume = Submenu::with_items(app, "Volume", true, &refs(&volume_items))?;
-    let switch = Submenu::with_items(app, "Switch", true, &refs(&pack_items))?;
+    // The lineup first; everything else one level down, out of the way.
+    let more = Submenu::with_items(app, "More switches", !others.is_empty(), &refs(&others))?;
+    let more_sep = sep()?;
+    let mut switch_items = refs(&featured);
+    switch_items.extend([&more_sep as &dyn IsMenuItem<Wry>, &more]);
+    let switch = Submenu::with_items(app, "Switch", true, &switch_items)?;
 
     let title = disabled(app, "keymesh")?;
     let open = MenuItem::with_id(app, "open-config", "Open config file", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Reload config", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit keymesh", true, None::<&str>)?;
-    let sep = || PredefinedMenuItem::separator(app);
 
     let (s1, s2, s3) = (sep()?, sep()?, sep()?);
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&title];
@@ -235,11 +242,6 @@ fn disabled(app: &AppHandle, text: &str) -> tauri::Result<MenuItem<Wry>> {
 
 fn refs<T: IsMenuItem<Wry>>(items: &[T]) -> Vec<&dyn IsMenuItem<Wry>> {
     items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect()
-}
-
-fn title_case(name: &str) -> String {
-    let mut c = name.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn refresh_menu(app: &AppHandle) {

@@ -490,8 +490,10 @@ fn fade_in(mut data: Vec<f32>, rate: u32) -> Vec<f32> {
     data
 }
 
+/// Fades the last `ms` — or the last third, for very short sounds, so the fade
+/// doesn't swallow the hit.
 fn fade_out(mut data: Vec<f32>, rate: u32, ms: f32) -> Vec<f32> {
-    let n = ((rate as f32 * ms / 1000.0) as usize).min(data.len());
+    let n = ((rate as f32 * ms / 1000.0) as usize).min(data.len() / 3);
     let len = data.len();
     for i in 0..n {
         let t = (i + 1) as f32 / n as f32; // 1/n .. 1 toward the end
@@ -666,6 +668,14 @@ mod tests {
         let last = peak(&data[data.len() - 10..]);
         let before = peak(&data[data.len() - 900..data.len() - 700]);
         assert!(last < before * 0.05, "last {last} vs 20 ms before {before}");
+    }
+
+    #[test]
+    fn short_sounds_keep_their_hit() {
+        let data = vec![0.5; (RATE as usize) * 20 / 1000]; // 20 ms
+        let faded = fade_out(data, RATE, END_FADE_MS);
+        let kept = faded.iter().filter(|&&v| v == 0.5).count();
+        assert!(kept >= faded.len() * 2 / 3, "only {kept} of {} untouched", faded.len());
     }
 
     #[test]
