@@ -8,6 +8,7 @@
 //! generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav"]  # required
 //! space = ["press/SPACE.wav"]                                 # optional
 //! level_db = 2.0   # optional: louder/quieter than the shared target, for character
+//! lead_in_ms = 8.0 # optional: sound kept before the hit (default 2), for soft attacks
 //! [release]                                                   # optional
 //! generic = ["release/GENERIC.wav"]
 //! ```
@@ -109,7 +110,7 @@ impl Default for ToneConfig {
             fusion_click_db: -18.0,
             partial_click_db: -3.0,
 
-            stereo_db: 3.5,
+            stereo_db: 2.0,
         }
     }
 }
@@ -131,6 +132,12 @@ struct Manifest {
     release: HashMap<String, Vec<String>>,
     #[serde(default)]
     level_db: f32,
+    #[serde(default = "default_lead_in")]
+    lead_in_ms: f32,
+}
+
+fn default_lead_in() -> f32 {
+    LEAD_IN_MS
 }
 
 #[derive(Debug)]
@@ -243,12 +250,15 @@ impl SamplePack {
         let text = String::from_utf8(raw).map_err(|e| PackError::Manifest(e.to_string()))?;
         let manifest: Manifest = toml::from_str(&text).map_err(|e| PackError::Manifest(e.to_string()))?;
 
+        // A soft attack (a scissor key's touch before the thud) needs more
+        // than the default; never so much the hit comes late.
+        let lead_in_ms = manifest.lead_in_ms.clamp(0.0, 15.0);
         let load_files = |files: &[String]| -> Result<Vec<Sample>, PackError> {
             files
                 .iter()
                 .map(|path| {
                     let bytes = read(path).map_err(|e| PackError::Io(path.clone(), e))?;
-                    decode_wav(&bytes).map_err(|e| PackError::Wav(path.clone(), e))
+                    decode_wav(&bytes, lead_in_ms).map_err(|e| PackError::Wav(path.clone(), e))
                 })
                 .collect()
         };
@@ -459,7 +469,7 @@ fn peak_index(data: &[f32]) -> usize {
     data.iter().enumerate().fold((0, 0f32), |(bi, bv), (i, &v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }).0
 }
 
-fn decode_wav(bytes: &[u8]) -> Result<Sample, String> {
+fn decode_wav(bytes: &[u8], lead_in_ms: f32) -> Result<Sample, String> {
     let mut reader = hound::WavReader::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let channels = spec.channels.max(1) as usize;
@@ -478,12 +488,12 @@ fn decode_wav(bytes: &[u8]) -> Result<Sample, String> {
     if mono.is_empty() {
         return Err("empty audio".into());
     }
-    Ok(Sample { data: shape(mono, spec.sample_rate), rate: spec.sample_rate })
+    Ok(Sample { data: shape(mono, spec.sample_rate, lead_in_ms), rate: spec.sample_rate })
 }
 
 /// Gentle trim, lead-in capped before the hit, faded end.
-fn shape(data: Vec<f32>, rate: u32) -> Vec<f32> {
-    let lead = (rate as f32 * LEAD_IN_MS / 1000.0) as usize;
+fn shape(data: Vec<f32>, rate: u32, lead_in_ms: f32) -> Vec<f32> {
+    let lead = (rate as f32 * lead_in_ms / 1000.0) as usize;
     let data = trim_leading_silence(data, rate);
     let peak = peak_index(&data);
     let data = if peak > lead { fade_in(data[peak - lead..].to_vec(), rate) } else { data };
@@ -671,6 +681,17 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_can_keep_a_longer_lead_in() {
+        let lead = |manifest: &'static str| {
+            let pack = pack_with(manifest, ToneConfig::default());
+            peak_index(pack.bank.data(pack.press[&Group::Space].ids[0])) as f32 * 1000.0 / RATE as f32
+        };
+        let default = lead("name = \"T\"\n[press]\ngeneric = [\"a.wav\"]\nspace = [\"late.wav\"]\n");
+        let soft = lead("name = \"T\"\nlead_in_ms = 8.0\n[press]\ngeneric = [\"a.wav\"]\nspace = [\"late.wav\"]\n");
+        assert!(soft > default + 4.0 && soft <= 8.5, "default {default} ms, soft {soft} ms");
+    }
+
+    #[test]
     fn sounds_never_start_mid_waveform() {
         let mut pack = pack_with(BASIC, ToneConfig::default());
         let out = render(&mut pack, LETTER, stroke(StrokeKind::Press, 1.4), 3000);
@@ -766,7 +787,7 @@ mod tests {
         mixer.start(&spec);
         let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
         mixer.render_stereo(&mut l, &mut r);
-        assert!(energy(&r) > energy(&l) * 2.0, "right {} vs left {}", energy(&r), energy(&l)); // 3.5 dB ≈ 2.2×
+        assert!(energy(&r) > energy(&l) * 1.4, "right {} vs left {}", energy(&r), energy(&l)); // 2 dB ≈ 1.6×
     }
 
     #[test]

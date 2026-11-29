@@ -1,11 +1,7 @@
 name = "Office Keyboard"
 description = "A plain computer keyboard: letters, space and shift. (Testing.)"
+lead_in_ms = 10.0
 
 [press]
 generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav"]
-modifier = ["press/MODIFIER_R0.wav"]
 space = ["press/SPACE_R0.wav"]
-
-[release]
-modifier = ["release/MODIFIER_R0.wav"]
-space = ["release/SPACE_R0.wav"]

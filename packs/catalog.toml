@@ -27,4 +27,4 @@ switches = ["mxblue", "mxblue-abs", "boxnavy", "alpsblue", "buckling"]
 [[category]]
 name = "Testing"
 about = "New candidates, not final"
-switches = ["test-membrane", "test-mac", "test-macbookpro", "test-typewriter", "test-typewriter-old", "test-vintage", "test-oldmembrane", "test-office"]
+switches = ["test-mac", "test-macbookpro", "test-typewriter", "test-vintage", "test-office"]

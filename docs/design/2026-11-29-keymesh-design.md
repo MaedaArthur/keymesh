@@ -317,7 +317,7 @@ etc.), never from how loud the source recording happened to be.
 `Key` carries its position across the keyboard (`x`: −100 left edge … 100
 right edge, centered where the hands meet, between G and H), from a layout
 table in `capture` (`macos_key`). A key's click is quieter in the opposite ear
-by up to `stereo_db` (default 3.5 dB at the edges, eased so the outermost keys lean less; 0 = mono). The shared body
+by up to `stereo_db` (default 2 dB at the edges, eased so the outermost keys lean less; 0 = mono). The shared body
 and the travel noise stay centered — the case rings as one object.
 
 ### Level

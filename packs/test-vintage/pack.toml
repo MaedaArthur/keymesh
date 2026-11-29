@@ -1,8 +1,9 @@
 name = "Vintage 1986"
 description = "A 1986 DOS-era mechanical board. (Testing.)"
+lead_in_ms = 10.0
 
 [press]
-generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav", "press/GENERIC_R4.wav"]
+generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav"]
 
 [release]
 generic = ["release/GENERIC_R0.wav", "release/GENERIC_R1.wav", "release/GENERIC_R2.wav"]
