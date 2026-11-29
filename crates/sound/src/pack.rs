@@ -317,8 +317,17 @@ impl SamplePack {
             }
         }
 
-        if release.is_empty() {
-            let groups: Vec<(Group, SampleId)> = press.iter().map(|(g, t)| (*g, t.ids[0])).collect();
+        // No releases: derive one per press group. Releases for some groups
+        // but not the letters: derive the letters', which the rest fall back on.
+        let derive: Vec<Group> = if release.is_empty() {
+            press.keys().copied().collect()
+        } else if !release.contains_key(&Group::Generic) {
+            vec![Group::Generic]
+        } else {
+            Vec::new()
+        };
+        if !derive.is_empty() {
+            let groups: Vec<(Group, SampleId)> = derive.iter().map(|g| (*g, press[g].ids[0])).collect();
             for (group, id) in groups {
                 let derived = derive_release(&samples[id.0 as usize]);
                 samples.push(derived);
@@ -758,6 +767,16 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
         mixer.render_stereo(&mut l, &mut r);
         assert!(energy(&r) > energy(&l) * 2.0, "right {} vs left {}", energy(&r), energy(&l)); // 3.5 dB ≈ 2.2×
+    }
+
+    #[test]
+    fn releases_without_letters_still_play_every_key() {
+        let manifest = "name = \"T\"\n[press]\ngeneric = [\"a.wav\"]\nspace = [\"b.wav\"]\n[release]\nspace = [\"r.wav\"]\n";
+        let mut pack = pack_with(manifest, ToneConfig::default());
+        let up = stroke(StrokeKind::Release, 0.6);
+        let _ = pack.voice(LETTER, &up);
+        let _ = pack.voice(SPACE, &up);
+        assert!(pack.has_derived_releases());
     }
 
     #[test]

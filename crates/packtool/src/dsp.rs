@@ -95,8 +95,37 @@ pub fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo])
 }
 
+/// Second-order Butterworth high-pass at `cutoff` Hz, run forward once
+/// (minimum phase, so the attack stays where it is).
+pub fn highpass(x: &[f64], rate: f64, cutoff: f64) -> Vec<f64> {
+    let w = 2.0 * std::f64::consts::PI * cutoff / rate;
+    let (cos, alpha) = (w.cos(), w.sin() / std::f64::consts::SQRT_2);
+    let a0 = 1.0 + alpha;
+    let (b0, b1, b2) = ((1.0 + cos) / 2.0 / a0, -(1.0 + cos) / a0, (1.0 + cos) / 2.0 / a0);
+    let (a1, a2) = (-2.0 * cos / a0, (1.0 - alpha) / a0);
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+    x.iter()
+        .map(|&v| {
+            let y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            (x2, x1, y2, y1) = (x1, v, y1, y);
+            y
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn highpass_keeps_highs_and_drops_lows() {
+        let rate = 44_100.0;
+        let tone = |f: f64| (0..44_100).map(|i| (2.0 * std::f64::consts::PI * f * i as f64 / rate).sin()).collect::<Vec<_>>();
+        let rms = |x: &[f64]| (x[22_050..].iter().map(|v| v * v).sum::<f64>() / 22_050.0).sqrt();
+        let low = highpass(&tone(30.0), rate, 120.0);
+        let high = highpass(&tone(2000.0), rate, 120.0);
+        assert!(rms(&low) < 0.1 * rms(&tone(30.0)), "30 Hz should drop by ~24 dB");
+        assert!((rms(&high) / rms(&tone(2000.0)) - 1.0).abs() < 0.01);
+    }
+
     use super::*;
 
     #[test]

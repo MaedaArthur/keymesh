@@ -2,6 +2,7 @@
 //! (or measures one), in-process, with no ffmpeg or Python.
 //!
 //! - [`import`]: a Mechvibes sprite + `config.json` becomes a pack.
+//! - [`slice`]: plain recordings of single keystrokes become a pack.
 //! - [`voice`]: re-voices a pack toward reference audio with a gentle EQ.
 //! - [`analyze`]: descriptors and "glassy tail" metrics used to validate sound.
 //! - [`audio`] and [`dsp`]: decoding, resampling, WAV I/O and the shared math.
@@ -12,4 +13,5 @@ pub mod analyze;
 pub mod audio;
 pub mod dsp;
 pub mod import;
+pub mod slice;
 pub mod voice;

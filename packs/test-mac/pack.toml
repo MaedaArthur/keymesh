@@ -1,0 +1,8 @@
+name = "Mac Keyboard"
+description = "An Apple scissor keyboard: short, low taps. (Testing.)"
+
+[press]
+generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav", "press/GENERIC_R4.wav", "press/GENERIC_R5.wav", "press/GENERIC_R6.wav", "press/GENERIC_R7.wav", "press/GENERIC_R8.wav", "press/GENERIC_R9.wav", "press/GENERIC_R10.wav", "press/GENERIC_R11.wav", "press/GENERIC_R12.wav", "press/GENERIC_R13.wav", "press/GENERIC_R14.wav", "press/GENERIC_R15.wav"]
+
+[release]
+generic = ["release/GENERIC_R0.wav", "release/GENERIC_R1.wav", "release/GENERIC_R2.wav", "release/GENERIC_R3.wav", "release/GENERIC_R4.wav", "release/GENERIC_R5.wav", "release/GENERIC_R6.wav", "release/GENERIC_R7.wav", "release/GENERIC_R8.wav", "release/GENERIC_R9.wav", "release/GENERIC_R10.wav", "release/GENERIC_R11.wav", "release/GENERIC_R12.wav", "release/GENERIC_R13.wav", "release/GENERIC_R14.wav", "release/GENERIC_R15.wav"]

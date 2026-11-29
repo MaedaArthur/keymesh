@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use keymesh_packtool::{analyze, import, voice};
+use keymesh_packtool::{analyze, import, slice, voice};
 
 #[derive(Parser)]
 #[command(about = "Build and measure keymesh sound packs")]
@@ -23,6 +23,33 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long)]
         name: String,
+    },
+    /// Build a pack from recordings of single keystrokes (one file per key, or
+    /// isolated presses with quiet between them).
+    Slice {
+        /// Output pack folder.
+        out_dir: PathBuf,
+        /// Letter-key recordings.
+        #[arg(required = true)]
+        letters: Vec<PathBuf>,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        description: String,
+        #[arg(long, num_args = 1..)]
+        space: Vec<PathBuf>,
+        #[arg(long, num_args = 1..)]
+        enter: Vec<PathBuf>,
+        #[arg(long, num_args = 1..)]
+        backspace: Vec<PathBuf>,
+        #[arg(long, num_args = 1..)]
+        modifier: Vec<PathBuf>,
+        /// Quiet (ms) that separates two strokes.
+        #[arg(long, default_value_t = 200)]
+        gap_ms: usize,
+        /// High-pass the recordings at this frequency (Hz) to drop rumble; 0 = off.
+        #[arg(long, default_value_t = 0.0)]
+        highpass: f64,
     },
     /// Re-voice a pack toward reference audio of another switch (EQ only).
     MatchVoice {
@@ -56,6 +83,10 @@ enum Command {
 fn main() -> Result<()> {
     match Args::parse().command {
         Command::ImportMechvibes { pack_dir, out_dir, name } => import::import(&pack_dir, &out_dir, &name),
+        Command::Slice { out_dir, letters, name, description, space, enter, backspace, modifier, gap_ms, highpass } => {
+            let sources = slice::Sources { generic: letters, space, enter, backspace, modifier };
+            slice::slice(&sources, &out_dir, &name, &description, gap_ms, highpass)
+        }
         Command::MatchVoice { base_pack, out_dir, refs, name, description, max_db } => {
             voice::match_voice(&base_pack, &out_dir, &refs, &name, &description, max_db).map(|_| ())
         }

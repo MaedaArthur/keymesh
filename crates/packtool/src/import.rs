@@ -175,23 +175,47 @@ pub fn import(pack: &Path, out: &Path, name: &str) -> Result<()> {
         let (a, b) = (ms(s.start_ms), ms(s.end_ms));
         let len = x.len() as i64;
         let limit = if s.next_ms.is_infinite() { len } else { len.min(ms(s.next_ms) - ms(5.0)) };
-        let lo = (a.max(0) as usize).min(x.len());
-        let seg = &x[lo..(b.max(0) as usize).min(x.len()).max(lo)];
-        let Some((p, quiet, r)) = events(seg, floor) else { continue };
-        let (p, quiet) = (p as i64, quiet as i64);
-        // The press ends where it has died down, before the finger lifts.
-        let p_end = (a + quiet + ms(5.0)).min(a + p + ms(150.0)).min(limit);
-        press.entry(group).or_default().push(cut(&x, a + p - ms(2.0), p_end));
+        let Some((p, r)) = stroke(&x, a, b, limit, floor) else { continue };
+        press.entry(group).or_default().push(p);
         if let Some(r) = r {
-            let r = r as i64;
-            release.entry(group).or_default().push(cut(&x, a + r - ms(2.0), (a + r + ms(120.0)).min(limit)));
+            release.entry(group).or_default().push(r);
         }
     }
 
     let desc = config.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    write_pack(out, name, &format!("Imported from Mechvibes ({desc})."), press, release)
+}
+
+/// One recorded stroke in `x[a..b]` cut into its press and, if heard, its
+/// release. Nothing past `limit` is used (where the next stroke starts).
+pub fn stroke(x: &[f64], a: i64, b: i64, limit: i64, floor: f64) -> Option<(Vec<f64>, Option<Vec<f64>>)> {
+    let ms = |v: f64| (RATE as f64 * v / 1000.0) as i64;
+    let lo = (a.max(0) as usize).min(x.len());
+    let seg = &x[lo..(b.max(0) as usize).min(x.len()).max(lo)];
+    let (p, quiet, r) = events(seg, floor)?;
+    let (p, quiet) = (p as i64, quiet as i64);
+    // The press ends where it has died down, before the finger lifts.
+    let p_end = (a + quiet + ms(5.0)).min(a + p + ms(150.0)).min(limit);
+    let press = cut(x, a + p - ms(2.0), p_end);
+    let release = r.map(|r| {
+        let r = r as i64;
+        cut(x, a + r - ms(2.0), (a + r + ms(120.0)).min(limit))
+    });
+    Some((press, release))
+}
+
+/// Keeps the most consistent takes of each group and writes them, plus
+/// `pack.toml`, to `out`, printing how many each group kept.
+pub fn write_pack(
+    out: &Path,
+    name: &str,
+    description: &str,
+    press: BTreeMap<&str, Vec<Vec<f64>>>,
+    release: BTreeMap<&str, Vec<Vec<f64>>>,
+) -> Result<()> {
     let mut lines = vec![
         format!("name = {}", toml_string(name)),
-        format!("description = {}", toml_string(&format!("Imported from Mechvibes ({desc}).")),),
+        format!("description = {}", toml_string(description)),
         String::new(),
     ];
     for (kind, groups) in [("press", press), ("release", release)] {

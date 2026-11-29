@@ -1,0 +1,8 @@
+name = "Old Typewriter"
+description = "A very old typewriter, few takes. (Testing.)"
+
+[press]
+generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav"]
+
+[release]
+generic = ["release/GENERIC_R0.wav", "release/GENERIC_R1.wav", "release/GENERIC_R2.wav"]

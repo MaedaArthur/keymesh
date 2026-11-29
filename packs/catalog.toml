@@ -21,3 +21,10 @@ switches = ["alpaca", "mxblack", "mxbrown", "mxbrown-abs"]
 name = "Clicky"
 about = "A crisp click on every key"
 switches = ["mxblue", "mxblue-abs", "boxnavy", "alpsblue", "buckling"]
+
+# Candidates under evaluation: listen, then promote the good ones into a
+# category above or drop them.
+[[category]]
+name = "Testing"
+about = "New candidates, not final"
+switches = ["test-membrane", "test-mac", "test-macbookpro", "test-typewriter", "test-typewriter-old", "test-vintage", "test-oldmembrane", "test-office"]

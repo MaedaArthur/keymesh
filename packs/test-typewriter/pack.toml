@@ -1,0 +1,8 @@
+name = "Typewriter"
+description = "A manual typewriter: a bright strike on every key. (Testing.)"
+
+[press]
+generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav", "press/GENERIC_R4.wav"]
+
+[release]
+generic = ["release/GENERIC_R0.wav", "release/GENERIC_R1.wav", "release/GENERIC_R2.wav", "release/GENERIC_R3.wav", "release/GENERIC_R4.wav"]
