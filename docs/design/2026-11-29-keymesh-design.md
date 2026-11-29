@@ -163,6 +163,28 @@ latest keys stay in memory, for the rules.
   held key) for listening tests — the final judge of "organic".
 - **Latency**: measured by hand in v1; target < 10 ms from key to sound.
 
+## Implementation notes (v0.1)
+
+Where the first build departs from or refines the design above:
+
+- **Capture uses a Quartz event tap directly** (`core-graphics`), not `rdev`.
+  We only need key codes, and `rdev` resolves characters through the keyboard
+  layout inside its callback, which we don't want on the capture thread. The
+  tap also exposes the auto-repeat flag. Windows/Linux will get their own
+  backend behind the same `capture::start` API.
+- **`KeyEvent` timestamps are a `Duration` since an origin**, not `Instant`,
+  so tests and the lab can feed synthetic timelines.
+- **Device changes:** cpal 0.18 follows the default output by itself; the
+  engine only rebuilds the stream on real stream errors, or when the pack
+  changes.
+- **Default pack:** Cream (linear) from kbsim — 5 takes for generic presses,
+  dedicated space/enter/backspace presses, and real release samples for each,
+  so the derived-release path isn't used by it.
+- **Lab** renders every scenario twice (model on / `-flat`) and accepts
+  recorded timing as CSV.
+- **Not yet done:** Homebrew formula and `.app` bundle; end-to-end latency
+  measurement (the stream runs with a 128-frame buffer, ~2.7 ms at 48 kHz).
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

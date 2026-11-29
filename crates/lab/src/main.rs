@@ -1,0 +1,233 @@
+//! keymesh-lab: renders typing sequences to WAV so the variation can be tuned
+//! by ear. Every scenario is rendered twice — with the model and with it
+//! switched off (`-flat`) — for A/B listening.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, ValueEnum};
+use keymesh_sound::{Mixer, SamplePack, SoundSource, ToneConfig};
+use keymesh_variation::{Key, KeyClass, KeyEvent, Variation, VariationConfig};
+use rand::rngs::SmallRng;
+use rand::{RngExt, SeedableRng};
+
+const OUT_RATE: u32 = 48_000;
+const TAIL_MS: u64 = 600;
+
+#[derive(Parser)]
+#[command(about = "Render typing sequences to WAV for listening tests")]
+struct Args {
+    /// Pack folder (with pack.toml).
+    #[arg(long, default_value = "packs/cream")]
+    pack: PathBuf,
+    /// Output folder.
+    #[arg(long, default_value = "lab-out")]
+    out: PathBuf,
+    #[arg(long, value_enum, default_value_t = Scenario::All)]
+    scenario: Scenario,
+    /// Render a recorded sequence instead: CSV lines of `class,id,press_ms,release_ms`
+    /// where class is generic|space|enter|backspace|modifier.
+    #[arg(long)]
+    timings: Option<PathBuf>,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Scenario {
+    All,
+    Sentence,
+    Burst,
+    Pauses,
+    Held,
+}
+
+struct Press {
+    key: Key,
+    down_ms: f64,
+    up_ms: f64,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    fs::create_dir_all(&args.out)?;
+
+    let sequences: Vec<(String, Vec<Press>)> = match &args.timings {
+        Some(path) => {
+            let name = path.file_stem().map_or("timings".into(), |s| s.to_string_lossy().into_owned());
+            vec![(name, read_timings(path)?)]
+        }
+        None => {
+            let mut rng = SmallRng::seed_from_u64(args.seed);
+            let all = [Scenario::Sentence, Scenario::Burst, Scenario::Pauses, Scenario::Held];
+            all.into_iter()
+                .filter(|s| args.scenario == Scenario::All || args.scenario == *s)
+                .map(|s| (scenario_name(s).to_string(), synthesize(s, &mut rng)))
+                .collect()
+        }
+    };
+
+    for (name, presses) in &sequences {
+        for (suffix, cfg) in [("", VariationConfig::default()), ("-flat", VariationConfig::flat())] {
+            let flat = !suffix.is_empty();
+            let mut pack = SamplePack::from_dir(&args.pack, ToneConfig::default(), args.seed)
+                .with_context(|| format!("loading pack {}", args.pack.display()))?;
+            pack.set_round_robin(!flat);
+            let audio = render(presses, Variation::new(cfg, args.seed), &mut pack);
+            let path = args.out.join(format!("{name}{suffix}.wav"));
+            write_wav(&path, &audio)?;
+            println!("{:<28} {:>3} keys  {:>5.1} s", path.display(), presses.len(), audio.len() as f32 / OUT_RATE as f32);
+        }
+    }
+    Ok(())
+}
+
+fn render(presses: &[Press], mut variation: Variation, pack: &mut SamplePack) -> Vec<f32> {
+    let mut events: Vec<(f64, KeyEvent)> = Vec::new();
+    for p in presses {
+        let at = |ms: f64| Duration::from_micros((ms * 1000.0) as u64);
+        events.push((p.down_ms, KeyEvent::Pressed { key: p.key, at: at(p.down_ms) }));
+        events.push((p.up_ms, KeyEvent::Released { key: p.key, at: at(p.up_ms) }));
+    }
+    events.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let end_ms = events.last().map_or(0.0, |e| e.0) + TAIL_MS as f64;
+    let total = (end_ms / 1000.0 * OUT_RATE as f64) as usize;
+    let bank = pack.bank();
+    let mut mixer = Mixer::new(Arc::clone(&bank), OUT_RATE, 32);
+    let mut out = vec![0.0f32; total];
+    let mut cursor = 0;
+
+    for (ms, event) in events {
+        let frame = ((ms / 1000.0 * OUT_RATE as f64) as usize).min(total);
+        mixer.render(&mut out[cursor..frame]);
+        cursor = frame;
+        if let Some(stroke) = variation.on_event(event) {
+            let key = match event {
+                KeyEvent::Pressed { key, .. } | KeyEvent::Released { key, .. } => key,
+            };
+            mixer.start(&pack.voice(key, &stroke));
+        }
+    }
+    mixer.render(&mut out[cursor..]);
+    out
+}
+
+fn scenario_name(s: Scenario) -> &'static str {
+    match s {
+        Scenario::All => "all",
+        Scenario::Sentence => "sentence",
+        Scenario::Burst => "burst",
+        Scenario::Pauses => "pauses",
+        Scenario::Held => "held",
+    }
+}
+
+fn synthesize(scenario: Scenario, rng: &mut SmallRng) -> Vec<Press> {
+    let mut t = 300.0;
+    let mut out = Vec::new();
+    let jitter = |rng: &mut SmallRng, spread: f64| -> f64 {
+        // Log-normal-ish multiplier around 1.
+        let g: f64 = (0..4).map(|_| rng.random_range(-1.0..1.0)).sum::<f64>() / 2.0;
+        (g * spread).exp()
+    };
+    let press = |out: &mut Vec<Press>, key: Key, t: f64, hold: f64| {
+        out.push(Press { key, down_ms: t, up_ms: t + hold });
+    };
+    match scenario {
+        Scenario::Sentence => {
+            let text = "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.\n";
+            for c in text.chars() {
+                let hold = 85.0 * jitter(rng, 0.2);
+                if c.is_uppercase() {
+                    let shift = Key { id: 56, class: KeyClass::Modifier };
+                    press(&mut out, shift, t - 60.0, hold + 110.0);
+                }
+                press(&mut out, key_for(c), t, hold);
+                let base = if c == ' ' { 210.0 } else if c == '.' { 450.0 } else { 160.0 };
+                t += base * jitter(rng, 0.3);
+            }
+        }
+        Scenario::Burst => {
+            for c in "asdfghjkl asdfghjkl qwertyuiop".chars() {
+                press(&mut out, key_for(c), t, 60.0 * jitter(rng, 0.2));
+                t += 68.0 * jitter(rng, 0.15);
+            }
+        }
+        Scenario::Pauses => {
+            for word in ["hello", "there", "thinking", "about", "it"] {
+                for c in word.chars().chain([' ']) {
+                    press(&mut out, key_for(c), t, 85.0 * jitter(rng, 0.2));
+                    t += 150.0 * jitter(rng, 0.3);
+                }
+                t += rng.random_range(1000.0..2500.0);
+            }
+        }
+        Scenario::Held => {
+            for c in "a s d f".chars() {
+                let hold = if c == ' ' { 90.0 } else { rng.random_range(600.0..1200.0) };
+                press(&mut out, key_for(c), t, hold);
+                t += hold + 250.0;
+            }
+        }
+        Scenario::All => unreachable!(),
+    }
+    out
+}
+
+/// macOS virtual key codes, so the per-key character matches the app.
+fn key_for(c: char) -> Key {
+    let class = match c {
+        ' ' => KeyClass::Space,
+        '\n' => KeyClass::Enter,
+        '\u{8}' => KeyClass::Backspace,
+        _ => KeyClass::Generic,
+    };
+    const LAYOUT: &str = "asdfhgzxcv_bqweryt123465=97-80]ou[ip_lj'k;\\,/nm.";
+    let id = match c.to_ascii_lowercase() {
+        ' ' => 49,
+        '\n' => 36,
+        '\u{8}' => 51,
+        l => LAYOUT.find(l).map_or(100 + l as u32, |i| i as u32),
+    };
+    Key { id, class }
+}
+
+fn read_timings(path: &Path) -> Result<Vec<Press>> {
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split(',').map(str::trim).collect();
+        if f.len() != 4 {
+            bail!("{}:{}: expected class,id,press_ms,release_ms", path.display(), n + 1);
+        }
+        let class = match f[0] {
+            "generic" => KeyClass::Generic,
+            "space" => KeyClass::Space,
+            "enter" => KeyClass::Enter,
+            "backspace" => KeyClass::Backspace,
+            "modifier" => KeyClass::Modifier,
+            other => bail!("{}:{}: unknown class {other}", path.display(), n + 1),
+        };
+        let parse = |s: &str| s.parse::<f64>().with_context(|| format!("{}:{}: bad number {s}", path.display(), n + 1));
+        out.push(Press { key: Key { id: f[1].parse()?, class }, down_ms: parse(f[2])?, up_ms: parse(f[3])? });
+    }
+    Ok(out)
+}
+
+fn write_wav(path: &Path, audio: &[f32]) -> Result<()> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: OUT_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(path, spec)?;
+    for &x in audio {
+        w.write_sample((x.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+    }
+    w.finalize()?;
+    Ok(())
+}

@@ -1,0 +1,310 @@
+//! keymesh: menu bar app. Wires capture → variation → sound → engine and
+//! keeps the tray menu in sync with the config.
+
+mod config;
+mod packs;
+
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use keymesh_capture::{Capture, CaptureError};
+use keymesh_engine::{Engine, Status};
+use keymesh_sound::{SamplePack, SoundSource};
+use keymesh_variation::{KeyEvent, Variation};
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, Wry};
+
+use crate::config::Config;
+
+const TRAY: &str = "keymesh";
+const VOLUMES: [u32; 4] = [25, 50, 75, 100];
+
+/// What the capture thread touches on every key.
+struct Core {
+    variation: Variation,
+    pack: SamplePack,
+    enabled: bool,
+}
+
+struct AppState {
+    core: Arc<Mutex<Core>>,
+    engine: Arc<Engine>,
+    config: Mutex<Config>,
+    /// Pack actually loaded (differs from `config.pack` after a fallback).
+    pack_name: Mutex<String>,
+    config_warnings: Mutex<Vec<String>>,
+    pack_warning: Mutex<Option<String>>,
+    listening: AtomicBool,
+    capture: Mutex<Option<Capture>>,
+}
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    let (config, config_warnings) = config::load(&config::path());
+    for w in &config_warnings {
+        log::warn!("{w}");
+    }
+    let seed: u64 = rand::random();
+    let (pack, pack_warning) = packs::load_or_default(&config.pack, config.tone.clone(), seed);
+    if let Some(w) = &pack_warning {
+        log::warn!("{w}");
+    }
+    let pack_name = if pack_warning.is_some() { packs::DEFAULT.to_string() } else { config.pack.clone() };
+
+    let engine = Arc::new(Engine::start(pack.bank(), config.volume));
+    let core = Core { variation: Variation::new(config.variation.clone(), seed), pack, enabled: config.enabled };
+    let state = AppState {
+        core: Arc::new(Mutex::new(core)),
+        engine,
+        config: Mutex::new(config),
+        pack_name: Mutex::new(pack_name),
+        config_warnings: Mutex::new(config_warnings),
+        pack_warning: Mutex::new(pack_warning),
+        listening: AtomicBool::new(false),
+        capture: Mutex::new(None),
+    };
+
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.manage(state);
+
+            let menu = build_menu(app.handle())?;
+            TrayIconBuilder::with_id(TRAY)
+                .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+                .tooltip("keymesh")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(on_menu)
+                .build(app)?;
+
+            start_capture(app.handle().clone());
+            // The audio stream comes up asynchronously; show its state once it has.
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(1));
+                refresh_menu(&handle);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to start keymesh");
+
+    app.run(|_, event| {
+        // No windows: only "Quit" (which passes an exit code) ends the app.
+        if let RunEvent::ExitRequested { api, code: None, .. } = event {
+            api.prevent_exit();
+        }
+    });
+}
+
+fn start_capture(app: AppHandle) {
+    if try_capture(&app) {
+        return;
+    }
+    keymesh_capture::request_permission();
+    thread::spawn(move || {
+        while !try_capture(&app) {
+            thread::sleep(Duration::from_secs(2));
+        }
+        refresh_menu(&app);
+    });
+}
+
+fn try_capture(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let core = state.core.clone();
+    let engine = state.engine.clone();
+    let result = keymesh_capture::start(move |event| {
+        let Ok(mut core) = core.lock() else { return };
+        if !core.enabled {
+            return;
+        }
+        let key = match event {
+            KeyEvent::Pressed { key, .. } | KeyEvent::Released { key, .. } => key,
+        };
+        if let Some(stroke) = core.variation.on_event(event) {
+            log::debug!("{:?} {:?} {:.3} {:.4}", stroke.kind, key.class, stroke.intensity, stroke.pitch);
+            let spec = core.pack.voice(key, &stroke);
+            engine.play(spec);
+        }
+    });
+    match result {
+        Ok(capture) => {
+            log::info!("listening to the keyboard");
+            *state.capture.lock().unwrap() = Some(capture);
+            state.listening.store(true, Ordering::Relaxed);
+            true
+        }
+        Err(CaptureError::PermissionDenied) => {
+            log::debug!("waiting for keyboard monitoring permission");
+            false
+        }
+        Err(e) => {
+            log::warn!("capture: {e}");
+            false
+        }
+    }
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let state = app.state::<AppState>();
+    let config = state.config.lock().unwrap().clone();
+    let pack_name = state.pack_name.lock().unwrap().clone();
+
+    let mut notices: Vec<MenuItem<Wry>> = Vec::new();
+    if !state.listening.load(Ordering::Relaxed) {
+        notices.push(MenuItem::with_id(app, "permission", "⚠️ Allow keyboard access…", true, None::<&str>)?);
+    }
+    if let Status::Failed(e) = state.engine.status() {
+        notices.push(disabled(app, &format!("⚠️ No audio output: {e}"))?);
+    }
+    if let Some(w) = state.pack_warning.lock().unwrap().as_ref() {
+        notices.push(disabled(app, &format!("⚠️ {w}"))?);
+    }
+    for w in state.config_warnings.lock().unwrap().iter() {
+        notices.push(disabled(app, &format!("⚠️ {w}"))?);
+    }
+
+    let sound = CheckMenuItem::with_id(app, "toggle", "Sound on", true, config.enabled, None::<&str>)?;
+    let current_volume = (config.volume * 100.0).round() as u32;
+    let volume_items = VOLUMES
+        .iter()
+        .map(|v| CheckMenuItem::with_id(app, format!("vol:{v}"), format!("{v}%"), true, *v == current_volume, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let pack_items = packs::list()
+        .iter()
+        .map(|name| CheckMenuItem::with_id(app, format!("pack:{name}"), title_case(name), true, *name == pack_name, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let volume = Submenu::with_items(app, "Volume", true, &refs(&volume_items))?;
+    let switch = Submenu::with_items(app, "Switch", true, &refs(&pack_items))?;
+
+    let title = disabled(app, "keymesh")?;
+    let open = MenuItem::with_id(app, "open-config", "Open config file", true, None::<&str>)?;
+    let reload = MenuItem::with_id(app, "reload", "Reload config", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit keymesh", true, None::<&str>)?;
+    let sep = || PredefinedMenuItem::separator(app);
+
+    let (s1, s2, s3) = (sep()?, sep()?, sep()?);
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&title];
+    items.extend(notices.iter().map(|n| n as &dyn IsMenuItem<Wry>));
+    items.extend([&s1 as &dyn IsMenuItem<Wry>, &sound, &volume, &switch, &s2, &open, &reload, &s3, &quit]);
+    Menu::with_items(app, &items)
+}
+
+fn disabled(app: &AppHandle, text: &str) -> tauri::Result<MenuItem<Wry>> {
+    let text: String = if text.chars().count() > 80 { text.chars().take(79).chain(['…']).collect() } else { text.into() };
+    MenuItem::new(app, text, false, None::<&str>)
+}
+
+fn refs<T: IsMenuItem<Wry>>(items: &[T]) -> Vec<&dyn IsMenuItem<Wry>> {
+    items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect()
+}
+
+fn title_case(name: &str) -> String {
+    let mut c = name.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+fn refresh_menu(app: &AppHandle) {
+    match build_menu(app) {
+        Ok(menu) => {
+            if let Some(tray) = app.tray_by_id(TRAY) {
+                let _ = tray.set_menu(Some(menu));
+            }
+        }
+        Err(e) => log::warn!("menu: {e}"),
+    }
+}
+
+fn on_menu(app: &AppHandle, event: MenuEvent) {
+    let state = app.state::<AppState>();
+    let id = event.id().as_ref();
+    match id {
+        "toggle" => {
+            let enabled = {
+                let mut config = state.config.lock().unwrap();
+                config.enabled = !config.enabled;
+                config.enabled
+            };
+            state.core.lock().unwrap().enabled = enabled;
+            persist(&state);
+        }
+        "open-config" => {
+            let _ = Command::new("open").arg("-t").arg(config::path()).spawn();
+        }
+        "reload" => reload(&state),
+        "permission" => {
+            keymesh_capture::request_permission();
+            if let Some(url) = keymesh_capture::permission_settings_url() {
+                let _ = Command::new("open").arg(url).spawn();
+            }
+        }
+        "quit" => app.exit(0),
+        _ => {
+            if let Some(v) = id.strip_prefix("vol:").and_then(|v| v.parse::<f32>().ok()) {
+                state.config.lock().unwrap().volume = v / 100.0;
+                state.engine.set_volume(v / 100.0);
+                persist(&state);
+            } else if let Some(name) = id.strip_prefix("pack:") {
+                state.config.lock().unwrap().pack = name.to_string();
+                switch_pack(&state, name);
+                persist(&state);
+            }
+        }
+    }
+    refresh_menu(app);
+}
+
+fn switch_pack(state: &AppState, name: &str) {
+    let tone = state.config.lock().unwrap().tone.clone();
+    let (pack, warning) = packs::load_or_default(name, tone, rand::random());
+    if let Some(w) = &warning {
+        log::warn!("{w}");
+    }
+    *state.pack_name.lock().unwrap() = if warning.is_some() { packs::DEFAULT.into() } else { name.into() };
+    *state.pack_warning.lock().unwrap() = warning;
+    state.engine.set_bank(pack.bank());
+    state.core.lock().unwrap().pack = pack;
+}
+
+fn reload(state: &AppState) {
+    let (config, warnings) = config::load(&config::path());
+    for w in &warnings {
+        log::warn!("{w}");
+    }
+    let pack_changed = config.pack != *state.pack_name.lock().unwrap();
+    {
+        let mut core = state.core.lock().unwrap();
+        core.enabled = config.enabled;
+        core.variation.set_config(config.variation.clone());
+        core.pack.set_tone(config.tone.clone());
+    }
+    state.engine.set_volume(config.volume);
+    *state.config_warnings.lock().unwrap() = warnings;
+    *state.config.lock().unwrap() = config.clone();
+    if pack_changed {
+        switch_pack(state, &config.pack);
+    }
+    log::info!("config reloaded");
+}
+
+/// Writes menu changes back to the file — unless it has problems, so we never
+/// overwrite a hand-edited file the user still has to fix.
+fn persist(state: &AppState) {
+    if !state.config_warnings.lock().unwrap().is_empty() {
+        log::info!("config.toml has problems; not saving menu changes to it");
+        return;
+    }
+    let config = state.config.lock().unwrap().clone();
+    if let Err(e) = config::save(&config::path(), &config) {
+        log::warn!("saving config: {e}");
+    }
+}

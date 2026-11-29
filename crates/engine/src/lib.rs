@@ -1,0 +1,214 @@
+//! Realtime output. Owns the audio stream on its own thread, rebuilds it when
+//! the device goes away or the pack changes, and mixes voices in the callback
+//! with no allocation and no locks.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig, SupportedBufferSize};
+use keymesh_sound::{Mixer, SampleBank, VoiceSpec};
+
+/// Frames per callback we ask for: ~2.7 ms at 48 kHz.
+const TARGET_BUFFER: u32 = 128;
+const QUEUE: usize = 256;
+const VOICES: usize = 32;
+const SCRATCH: usize = 8192;
+const RETRY: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Status {
+    Starting,
+    Running { device: String, rate: u32, buffer_frames: Option<u32> },
+    Failed(String),
+}
+
+enum Control {
+    SetBank(Arc<SampleBank>),
+    Shutdown,
+}
+
+pub struct Engine {
+    control: mpsc::Sender<Control>,
+    queue: Arc<Mutex<Option<rtrb::Producer<VoiceSpec>>>>,
+    volume: Arc<AtomicU32>,
+    status: Arc<Mutex<Status>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Engine {
+    pub fn start(bank: Arc<SampleBank>, volume: f32) -> Self {
+        let (control, rx) = mpsc::channel();
+        let queue = Arc::new(Mutex::new(None));
+        let volume = Arc::new(AtomicU32::new(volume.to_bits()));
+        let status = Arc::new(Mutex::new(Status::Starting));
+        let owner = Owner { bank, queue: queue.clone(), volume: volume.clone(), status: status.clone() };
+        let thread = thread::Builder::new()
+            .name("keymesh-audio".into())
+            .spawn(move || owner.run(rx))
+            .expect("spawn audio thread");
+        Engine { control, queue, volume, status, thread: Some(thread) }
+    }
+
+    /// Queues a voice. Dropped silently if the stream isn't up or is saturated.
+    pub fn play(&self, spec: VoiceSpec) {
+        if let Ok(mut slot) = self.queue.lock()
+            && let Some(producer) = slot.as_mut()
+        {
+            let _ = producer.push(spec);
+        }
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.volume.store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set_bank(&self, bank: Arc<SampleBank>) {
+        let _ = self.control.send(Control::SetBank(bank));
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().map(|s| s.clone()).unwrap_or(Status::Starting)
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.control.send(Control::Shutdown);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct Owner {
+    bank: Arc<SampleBank>,
+    queue: Arc<Mutex<Option<rtrb::Producer<VoiceSpec>>>>,
+    volume: Arc<AtomicU32>,
+    status: Arc<Mutex<Status>>,
+}
+
+impl Owner {
+    fn run(mut self, rx: mpsc::Receiver<Control>) {
+        loop {
+            let broken = Arc::new(AtomicBool::new(false));
+            let stream = match self.open(broken.clone()) {
+                Ok((stream, status)) => {
+                    log::info!("audio: {status:?}");
+                    self.set_status(status);
+                    Some(stream)
+                }
+                Err(e) => {
+                    log::warn!("audio: {e}");
+                    self.set_status(Status::Failed(e));
+                    None
+                }
+            };
+
+            // Wait until something forces a rebuild.
+            loop {
+                match rx.recv_timeout(if stream.is_some() { Duration::from_millis(500) } else { RETRY }) {
+                    Ok(Control::SetBank(bank)) => {
+                        self.bank = bank;
+                        break;
+                    }
+                    Ok(Control::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if stream.is_none() || broken.load(Ordering::Relaxed) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Ok(mut slot) = self.queue.lock() {
+                *slot = None;
+            }
+            drop(stream);
+        }
+    }
+
+    fn set_status(&self, status: Status) {
+        if let Ok(mut s) = self.status.lock() {
+            *s = status;
+        }
+    }
+
+    fn open(&self, broken: Arc<AtomicBool>) -> Result<(cpal::Stream, Status), String> {
+        let host = cpal::default_host();
+        let device = host.default_output_device().ok_or("no output device")?;
+        let name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "output".into());
+        let supported = device.default_output_config().map_err(|e| e.to_string())?;
+
+        let buffer_frames = match supported.buffer_size() {
+            SupportedBufferSize::Range { min, max } => Some(TARGET_BUFFER.clamp(*min, *max)),
+            SupportedBufferSize::Unknown => None,
+        };
+        let config = StreamConfig {
+            channels: supported.channels(),
+            sample_rate: supported.sample_rate(),
+            buffer_size: buffer_frames.map_or(BufferSize::Default, BufferSize::Fixed),
+        };
+
+        let (producer, consumer) = rtrb::RingBuffer::new(QUEUE);
+        let mixer = Mixer::new(self.bank.clone(), config.sample_rate, VOICES);
+        let stream = match supported.sample_format() {
+            SampleFormat::F32 => build::<f32>(&device, &config, mixer, consumer, self.volume.clone(), broken),
+            SampleFormat::I16 => build::<i16>(&device, &config, mixer, consumer, self.volume.clone(), broken),
+            SampleFormat::I32 => build::<i32>(&device, &config, mixer, consumer, self.volume.clone(), broken),
+            other => return Err(format!("unsupported sample format {other}")),
+        }?;
+        stream.play().map_err(|e| e.to_string())?;
+
+        if let Ok(mut slot) = self.queue.lock() {
+            *slot = Some(producer);
+        }
+        Ok((stream, Status::Running { device: name, rate: config.sample_rate, buffer_frames }))
+    }
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    mut mixer: Mixer,
+    mut consumer: rtrb::Consumer<VoiceSpec>,
+    volume: Arc<AtomicU32>,
+    broken: Arc<AtomicBool>,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = config.channels.max(1) as usize;
+    let mut scratch = vec![0.0f32; SCRATCH];
+    device
+        .build_output_stream::<T, _, _>(
+            *config,
+            move |data: &mut [T], _| {
+                while let Ok(spec) = consumer.pop() {
+                    mixer.start(&spec);
+                }
+                mixer.set_master(f32::from_bits(volume.load(Ordering::Relaxed)));
+                for chunk in data.chunks_mut(SCRATCH / channels * channels) {
+                    let frames = chunk.len() / channels;
+                    let mono = &mut scratch[..frames];
+                    mixer.render(mono);
+                    for (frame, &x) in chunk.chunks_mut(channels).zip(mono.iter()) {
+                        let s = T::from_sample(x.clamp(-1.0, 1.0));
+                        frame.fill(s);
+                    }
+                }
+            },
+            move |err| match err.kind() {
+                // Rerouted by the backend, or a glitch: the stream is still fine.
+                ErrorKind::DeviceChanged | ErrorKind::Xrun => log::debug!("audio: {err}"),
+                _ => {
+                    log::warn!("audio stream error: {err}");
+                    broken.store(true, Ordering::Relaxed);
+                }
+            },
+            None,
+        )
+        .map_err(|e| e.to_string())
+}

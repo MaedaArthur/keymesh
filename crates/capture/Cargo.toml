@@ -1,0 +1,12 @@
+[package]
+name = "keymesh-capture"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+keymesh-variation = { version = "0.1.0", path = "../variation" }
+log = "0.4.35"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+core-graphics = "0.25.0"

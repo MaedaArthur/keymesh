@@ -1,0 +1,10 @@
+[package]
+name = "keymesh-engine"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cpal = "0.18.2"
+keymesh-sound = { version = "0.1.0", path = "../sound" }
+log = "0.4.35"
+rtrb = "0.4.1"

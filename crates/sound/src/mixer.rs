@@ -1,0 +1,121 @@
+//! Voices and the mixer that sums them. Shared by the realtime engine and the
+//! lab, so what you hear in a rendered WAV is what the app plays.
+//!
+//! Nothing here allocates after construction: safe for the audio callback.
+
+use std::sync::Arc;
+
+use crate::dsp::{Biquad, db_to_gain, hermite};
+use crate::pack::{SampleBank, SampleId};
+
+/// Everything needed to start one voice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VoiceSpec {
+    pub sample: SampleId,
+    /// Playback speed: 1.0 plays the sample at its own pitch.
+    pub rate: f32,
+    pub gain: f32,
+    pub shelf_db: f32,
+    pub transient_db: f32,
+}
+
+pub const SHELF_HZ: f32 = 3000.0;
+const TRANSIENT_MS: f32 = 5.0;
+const TRANSIENT_FADE_MS: f32 = 3.0;
+
+struct Voice {
+    sample: SampleId,
+    pos: f64,
+    step: f64,
+    gain: f32,
+    shelf: Biquad,
+    transient_gain: f32,
+    frame: u32,
+    transient_frames: u32,
+    fade_frames: u32,
+}
+
+impl Voice {
+    fn new(spec: &VoiceSpec, bank: &SampleBank, out_rate: u32) -> Self {
+        let sample_rate = bank.rate(spec.sample) as f64;
+        let out = out_rate as f32;
+        Voice {
+            sample: spec.sample,
+            pos: 0.0,
+            step: spec.rate as f64 * sample_rate / out_rate as f64,
+            gain: spec.gain,
+            shelf: Biquad::high_shelf(out, SHELF_HZ, spec.shelf_db),
+            transient_gain: db_to_gain(spec.transient_db),
+            frame: 0,
+            transient_frames: (out * TRANSIENT_MS / 1000.0) as u32,
+            fade_frames: (out * TRANSIENT_FADE_MS / 1000.0).max(1.0) as u32,
+        }
+    }
+
+    /// Adds into `out`. Returns false once the sample has run out.
+    fn mix_into(&mut self, bank: &SampleBank, out: &mut [f32]) -> bool {
+        let data = bank.data(self.sample);
+        let end = data.len() as f64;
+        for o in out.iter_mut() {
+            if self.pos >= end {
+                return false;
+            }
+            let env = if self.frame < self.transient_frames {
+                self.transient_gain
+            } else {
+                let t = ((self.frame - self.transient_frames) as f32 / self.fade_frames as f32).min(1.0);
+                self.transient_gain + (1.0 - self.transient_gain) * t
+            };
+            let x = hermite(data, self.pos);
+            *o += self.shelf.process(x) * self.gain * env;
+            self.pos += self.step;
+            self.frame = self.frame.saturating_add(1);
+        }
+        true
+    }
+}
+
+pub struct Mixer {
+    bank: Arc<SampleBank>,
+    out_rate: u32,
+    voices: Vec<Voice>,
+    capacity: usize,
+    master: f32,
+}
+
+impl Mixer {
+    pub fn new(bank: Arc<SampleBank>, out_rate: u32, capacity: usize) -> Self {
+        Mixer { bank, out_rate, voices: Vec::with_capacity(capacity), capacity, master: 1.0 }
+    }
+
+    pub fn set_master(&mut self, gain: f32) {
+        self.master = gain;
+    }
+
+    pub fn active(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// Starts a voice; when full, the oldest one is dropped to make room.
+    pub fn start(&mut self, spec: &VoiceSpec) {
+        if spec.sample.0 as usize >= self.bank.len() {
+            return;
+        }
+        if self.voices.len() == self.capacity {
+            self.voices.remove(0);
+        }
+        self.voices.push(Voice::new(spec, &self.bank, self.out_rate));
+    }
+
+    /// Overwrites `out` (mono) with the mix of all active voices.
+    pub fn render(&mut self, out: &mut [f32]) {
+        out.fill(0.0);
+        let bank = &self.bank;
+        self.voices.retain_mut(|v| v.mix_into(bank, out));
+        if self.master != 1.0 {
+            for o in out.iter_mut() {
+                *o *= self.master;
+            }
+        }
+    }
+}

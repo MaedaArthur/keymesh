@@ -1,0 +1,21 @@
+[package]
+name = "keymesh"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dirs = "7.0.0"
+env_logger = "0.11.12"
+include_dir = "0.7.4"
+keymesh-capture = { version = "0.1.0", path = "../crates/capture" }
+keymesh-engine = { version = "0.1.0", path = "../crates/engine" }
+keymesh-sound = { version = "0.1.0", path = "../crates/sound" }
+keymesh-variation = { version = "0.1.0", path = "../crates/variation" }
+log = "0.4.35"
+rand = "0.10.4"
+serde = { version = "1.0.229", features = ["derive"] }
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
+toml = "1.2.3"
+
+[build-dependencies]
+tauri-build = "2.8.0"

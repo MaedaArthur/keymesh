@@ -1,0 +1,20 @@
+name = "Cream"
+description = "Linear switch with a smooth, deep sound."
+
+[press]
+generic = [
+    "press/GENERIC_R0.wav",
+    "press/GENERIC_R1.wav",
+    "press/GENERIC_R2.wav",
+    "press/GENERIC_R3.wav",
+    "press/GENERIC_R4.wav",
+]
+space = ["press/SPACE.wav"]
+enter = ["press/ENTER.wav"]
+backspace = ["press/BACKSPACE.wav"]
+
+[release]
+generic = ["release/GENERIC.wav"]
+space = ["release/SPACE.wav"]
+enter = ["release/ENTER.wav"]
+backspace = ["release/BACKSPACE.wav"]
