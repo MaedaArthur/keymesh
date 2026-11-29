@@ -53,6 +53,18 @@ cargo run -p keymesh-lab -- --config ~/.config/keymesh/config.toml  # hear your 
 cargo run -p keymesh-lab -- --pack packs/cream --analyze            # level calibration
 ```
 
+## Record your own keyboard
+
+```sh
+cargo run --release -p keymesh-record -- my-board
+```
+
+Put the mic near the keyboard. It measures the room, then asks for some
+letters, Space, Enter, Backspace and Shift, one at a time. It cuts each press
+and release, drops silent, distorted or double hits, keeps the most
+consistent takes and writes `~/.config/keymesh/packs/my-board`. Needs Input
+Monitoring and Microphone for the terminal you run it from.
+
 ## Tuning
 
 Every rule (space boost, pause boost, burst softening, drift, tremor, release,
@@ -70,6 +82,7 @@ intensity.
 | `crates/engine` | Realtime audio output (cpal). |
 | `crates/capture` | Global key listening (macOS event tap). |
 | `crates/lab` | WAV renderer for listening tests. |
+| `crates/record` | Records your keyboard into a pack. |
 | `app` | Tauri 2 menu bar app. |
 | `packs/cream` | Default pack (from kbsim, MIT — see its LICENSE). |
 

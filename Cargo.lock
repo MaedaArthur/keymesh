@@ -2027,6 +2027,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "keymesh-record"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "cpal",
+ "dirs",
+ "hound",
+ "keymesh-capture",
+ "keymesh-variation",
+ "rand",
+ "rtrb",
+]
+
+[[package]]
 name = "keymesh-sound"
 version = "0.1.0"
 dependencies = [
