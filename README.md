@@ -23,6 +23,7 @@ and music you can change from the notch at the top of a MacBook screen,
 expanded into a small control strip.
 
 Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keymesh-design.md).
+What comes next: [`docs/next-steps.md`](docs/next-steps.md).
 
 ## Status
 
