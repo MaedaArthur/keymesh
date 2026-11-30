@@ -1,5 +1,5 @@
 name = "Air"
-description = "The trackpad click, muffled to a soft pop with a little room around it."
+description = "The trackpad click, muffled to a soft pop with a touch of room."
 level_db = -2.0
 lead_in_ms = 10.0
 
