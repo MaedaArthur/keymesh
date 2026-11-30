@@ -45,7 +45,7 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let out = match args.out {
         Some(p) => p,
-        None => dirs::home_dir().context("no home folder")?.join(".config/keymesh/packs").join(&args.name),
+        None => packs_dir()?.join(&args.name),
     };
 
     if !keymesh_capture::has_permission() {
@@ -139,6 +139,14 @@ fn main() -> Result<()> {
     println!("\nSaved to {}", out.display());
     println!("In keymesh, pick it under Switch (restart keymesh if it was already open).");
     Ok(())
+}
+
+/// Where keymesh looks for your packs (same as the app's config folder).
+fn packs_dir() -> Result<PathBuf> {
+    if cfg!(target_os = "windows") {
+        return Ok(dirs::config_dir().context("no config folder")?.join("keymesh").join("packs"));
+    }
+    Ok(dirs::home_dir().context("no home folder")?.join(".config/keymesh/packs"))
 }
 
 fn presses_of(events: &[(Instant, KeyEvent)], class: KeyClass) -> usize {

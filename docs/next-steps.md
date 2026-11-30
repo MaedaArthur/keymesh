@@ -152,7 +152,10 @@ pill at the top center.
 - **Linux:** ported (evdev capture, works on Wayland and X11; CI builds
   and tests it on Ubuntu). Waiting on a first real-desktop test with the
   checklist in the README; then packaging (`.deb` / AppImage via Tauri).
-- **Windows:** capture is the only platform layer left to write.
+- **Windows:** ported (low-level hooks, skips injected input; CI builds,
+  tests and ships a `.exe`). Waiting on testers with the README checklist.
+  Next: tell a touchpad from a mouse through Raw Input, an installer
+  (`.msi` via Tauri), winget or Scoop.
 
 ## Feature candidates (from Clicking and Mechvibes)
 
@@ -181,7 +184,7 @@ decision: deciding is step 1 above.
 | Feature | Who has it | keymesh | Suggested |
 |---|---|---|---|
 | Play only when headphones are on | Clicking | — | **yes**: quiet for the room by default |
-| Ignore software-typed keys (IME rewrites, AutoHotkey, text expanders, password managers) | Mechvibes | — | **yes**: a burst of clicks nobody typed is noise |
+| Ignore software-typed keys (IME rewrites, AutoHotkey, text expanders, password managers) | Mechvibes | on Windows (injected input is skipped); not yet on macOS/Linux | **yes**: a burst of clicks nobody typed is noise |
 | Scroll-wheel tick sound | both | — | maybe: for wheels with notches only |
 | Extra mouse buttons (4–8) | Mechvibes | buttons are captured, one pack plays all | has, effectively |
 | Force Touch trackpad haptics on clicks, scroll or keys (3 strengths) | Clicking | — | maybe: tactile, silent, Mac only |
@@ -242,7 +245,7 @@ decision: deciding is step 1 above.
 
 | Feature | Who has it | keymesh | Suggested |
 |---|---|---|---|
-| Windows | both | — | later |
+| Windows | both | ported, untested on real PCs | **yes** (done; testing) |
 | Update in the app, or a notice with a link (verified downloads) | both | — | maybe: Homebrew's `brew upgrade` may be enough |
 | Headless mode for a one-off run (`--headless --soundpack …`) | Mechvibes | — | maybe |
 | Debug page, export logs, per-keystroke timing trace | Mechvibes | logs; timing example | has, mostly |

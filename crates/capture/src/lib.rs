@@ -9,8 +9,10 @@ mod layout;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
 
-pub use layout::{linux_key, macos_key};
+pub use layout::{linux_key, macos_key, windows_key};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {
@@ -57,6 +59,8 @@ pub struct Capture {
     _inner: macos::Tap,
     #[cfg(target_os = "linux")]
     _inner: linux::Tap,
+    #[cfg(target_os = "windows")]
+    _inner: windows::Tap,
 }
 
 /// Starts listening; `on_event` runs on the capture thread.
@@ -69,7 +73,11 @@ pub fn start(on_event: impl FnMut(Source, KeyEvent) + Send + 'static) -> Result<
     {
         linux::Tap::start(Box::new(on_event)).map(|inner| Capture { _inner: inner })
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        windows::Tap::start(Box::new(on_event)).map(|inner| Capture { _inner: inner })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = on_event;
         Err(CaptureError::Unsupported)
@@ -86,7 +94,11 @@ pub fn has_permission() -> bool {
     {
         linux::has_permission()
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        windows::has_permission()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         false
     }

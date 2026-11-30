@@ -426,10 +426,19 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
 /// How to set keymesh up on Linux (the input group), for the menu's notice.
 const LINUX_SETUP: &str = "https://github.com/MaedaArthur/keymesh#linux";
 
-/// Opens a file or URL with the desktop's default app; `text` asks macOS for
-/// its text editor.
+/// Opens a file or URL with the desktop's default app; `text` asks for a
+/// text editor (macOS's, or Notepad on Windows, where .toml has no app).
 fn open(target: &str, text: bool) {
-    let mut command = if cfg!(target_os = "macos") { Command::new("open") } else { Command::new("xdg-open") };
+    let mut command = match (cfg!(target_os = "macos"), cfg!(target_os = "windows")) {
+        (true, _) => Command::new("open"),
+        (_, true) if text => Command::new("notepad"),
+        (_, true) => {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "start", ""]);
+            c
+        }
+        _ => Command::new("xdg-open"),
+    };
     if text && cfg!(target_os = "macos") {
         command.arg("-t");
     }

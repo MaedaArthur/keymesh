@@ -52,7 +52,11 @@ impl Default for Config {
     }
 }
 
+/// `~/.config/keymesh` on macOS and Linux; `%APPDATA%\keymesh` on Windows.
 pub fn dir() -> PathBuf {
+    if cfg!(target_os = "windows") {
+        return dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("keymesh");
+    }
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".config").join("keymesh")
 }
 

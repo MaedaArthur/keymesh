@@ -114,6 +114,38 @@ pub fn linux_key(code: u16) -> Key {
     }
 }
 
+/// A Windows key as keymesh sees it: its scan code (set 1, the physical key)
+/// and whether it carries the extended (E0) prefix. Plain scan codes are the
+/// Linux key codes; the extended ones (right Ctrl and Alt, arrows, Delete,
+/// keypad Enter, the Windows keys) map onto theirs. Pure, testable anywhere.
+pub fn windows_key(scan: u16, extended: bool) -> Key {
+    if !extended {
+        return linux_key(scan);
+    }
+    let linux = match scan {
+        0x1C => 96,  // keypad enter
+        0x1D => 97,  // right control
+        0x38 => 100, // right alt (AltGr)
+        0x47 => 102, // home
+        0x48 => 103, // up
+        0x49 => 104, // page up
+        0x4B => 105, // left
+        0x4D => 106, // right
+        0x4F => 107, // end
+        0x50 => 108, // down
+        0x51 => 109, // page down
+        0x52 => 110, // insert
+        0x53 => 111, // delete
+        0x5B => 125, // left windows
+        0x5C => 126, // right windows
+        _ => return Key::new(WINDOWS_EXTENDED_BASE + scan as u32, KeyClass::Generic),
+    };
+    linux_key(linux)
+}
+
+/// Key ids for extended Windows keys with no other twin start here.
+const WINDOWS_EXTENDED_BASE: u32 = 0x3000;
+
 /// The macOS virtual key code for the same physical key (ANSI positions).
 fn linux_to_macos(code: u16) -> Option<u16> {
     Some(match code {
@@ -214,6 +246,22 @@ mod tests {
         assert!(linux_key(30).x < -50 && linux_key(28).x > 50, "a on the left, enter on the right");
         let f13 = linux_key(183);
         assert_eq!((f13.id, f13.class, f13.x), (LINUX_ONLY_BASE + 183, KeyClass::Generic, 0));
+    }
+
+    #[test]
+    fn windows_keys_match_their_twins() {
+        // Plain scan codes are Linux key codes.
+        assert_eq!(windows_key(0x1E, false), linux_key(30)); // a
+        assert_eq!(windows_key(0x39, false).class, KeyClass::Space);
+        assert_eq!(windows_key(0x1C, false).class, KeyClass::Enter);
+        assert_eq!(windows_key(0x0E, false).class, KeyClass::Backspace);
+        // Extended ones are their own keys: right Ctrl isn't left Ctrl.
+        assert_eq!(windows_key(0x1D, true), linux_key(97));
+        assert_ne!(windows_key(0x1D, true).id, windows_key(0x1D, false).id);
+        assert_eq!(windows_key(0x1C, true).class, KeyClass::Enter, "keypad enter");
+        assert_eq!(windows_key(0x5B, true).class, KeyClass::Modifier, "windows key");
+        assert!(windows_key(0x4D, true).x > windows_key(0x4B, true).x, "right arrow right of left");
+        assert_eq!(windows_key(0x37, true).id, WINDOWS_EXTENDED_BASE + 0x37, "print screen stays apart");
     }
 
     #[test]

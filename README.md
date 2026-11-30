@@ -27,8 +27,8 @@ What comes next: [`docs/next-steps.md`](docs/next-steps.md).
 
 ## Status
 
-v0.4 on macOS; Linux is new and not yet tried on a real desktop (see
-*Linux*). Menu bar app with 23 built-in switches grouped by how they sound —
+v0.4 on macOS; Linux and Windows are new and not yet tried on real
+machines (see *Linux* and *Windows*). Menu bar app with 23 built-in switches grouped by how they sound —
 *Creamy*, *Thocky*, *Clacky*, *Clicky*, *Quiet* (`packs/catalog.toml`) —
 rather than by name.
 Your own packs go in `~/.config/keymesh/packs/<name>/`. Settings live in
@@ -111,6 +111,45 @@ Cinnamon, XFCE and others show it as is.
 
 If there is no sound at all, check the log for `audio:` lines (the output
 device it picked) and `capture:` lines (the devices it can read).
+
+## Windows
+
+New, not yet tried on a real Windows PC: please report what works.
+Windows 10 or 11, 64-bit. No permission to grant.
+
+**Easiest: the ready-made `.exe`.** Open the latest green run under
+[Actions › CI](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml)
+(signed in to GitHub), download **keymesh-windows-x86_64**, unzip, and run
+`keymesh.exe`. It isn't code-signed, so Windows may say *Windows protected
+your PC*: click **More info › Run anyway**. A console window opens next to
+it with the log; leave it open while testing (closing it quits keymesh).
+
+**Or build it:** install [Rust](https://rustup.rs) (it offers the Visual
+Studio Build Tools with *Desktop development with C++*; accept), then:
+
+```powershell
+git clone https://github.com/MaedaArthur/keymesh; cd keymesh
+$env:RUST_LOG="info"; cargo run --release -p keymesh
+```
+
+A keycap icon appears in the notification area by the clock (it may hide
+under the ^ arrow). Settings live in `%APPDATA%\keymesh\config.toml`.
+
+**What to check**
+
+1. Typing makes sound, with no noticeable lag (on speakers or wired
+   headphones).
+2. Shift, Ctrl, Alt (and AltGr) and the Windows key play a press going down
+   and a release coming up.
+3. Holding a key plays one press, not a stream of them.
+4. *Click sounds ▸ On*, then mouse clicks make sound. A touchpad plays the
+   mouse's sound for now (Windows doesn't say which device clicked).
+5. Typing inside an app run as administrator stays silent: a Windows limit
+   for apps that aren't admin themselves.
+6. Switching *Switch ▸* packs and *Volume* takes effect at once.
+
+If there is no sound at all, the console shows `audio:` lines (the output
+device it picked) and any warnings.
 
 ## Listen without typing
 
