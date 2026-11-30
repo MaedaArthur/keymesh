@@ -1,6 +1,6 @@
 # keymesh — next steps
 
-Date: 2026-11-29 · Living document: update it as items land or change.
+Date: 2026-11-29, candidates added 2026-11-30 · Living document: update it as items land or change.
 Design and history: [`design/2026-11-29-keymesh-design.md`](design/2026-11-29-keymesh-design.md).
 
 ## Where we are (v0.4)
@@ -39,7 +39,14 @@ Design and history: [`design/2026-11-29-keymesh-design.md`](design/2026-11-29-ke
 
 ## Up next, in order
 
-### 1. Confirm mouse vs trackpad detection — small, needs one log
+### 1. Decide which candidate features enter — the owner's call
+
+Go through *Feature candidates* below (everything Clicking and Mechvibes
+do) and mark each one in, later or out. The ones marked in join this list
+in order; the rest move to *Later* or are dropped. Done when every row has
+a decision.
+
+### 2. Confirm mouse vs trackpad detection — small, needs one log
 
 Clicks with touch subtype 3 are taken for the trackpad; that assumption is
 unverified on real hardware.
@@ -52,7 +59,7 @@ unverified on real hardware.
   raw `CGEventTapCreate` mask for gesture events).
 - Done when a trackpad click plays Air and a mouse click plays Mouse Click.
 
-### 2. Better sources for Mac, MacBook Pro, Typewriter, Vintage — needs downloads
+### 3. Better sources for Mac, MacBook Pro, Typewriter, Vintage — needs downloads
 
 These four came from Freesound's 128 kbps mp3 previews; quiet recordings
 raised ~30 dB make the mp3 artifacts audible ("grainy").
@@ -65,7 +72,7 @@ raised ~30 dB make the mp3 artifacts audible ("grainy").
 - Re-slice with the same options (in each pack's history), compare `tail`
   and `describe` numbers, replace the packs.
 
-### 3. A real app and Homebrew — so friends can install it
+### 4. A real app and Homebrew — so friends can install it
 
 Today it runs from a terminal and the keyboard permission goes to the
 terminal app.
@@ -80,7 +87,7 @@ terminal app.
 - Done when a friend runs `brew install --HEAD maedaarthur/keymesh/keymesh`,
   opens keymesh from Applications, grants the permission once, and types.
 
-### 4. Background sound (ambience)
+### 5. Background sound (ambience)
 
 The second half of "the computer as a calm place".
 
@@ -94,7 +101,7 @@ The second half of "the computer as a calm place".
 - Done when a bed plays for an hour with no audible seam, and switching beds
   or keyboard packs never clicks.
 
-### 5. Control surface for the UI and the notch
+### 6. Control surface for the UI and the notch
 
 What the owner's UI (and the notch panel) will call. No screens here.
 
@@ -105,7 +112,7 @@ What the owner's UI (and the notch panel) will call. No screens here.
   every surface stays in sync.
 - Done when the menu itself is driven by the same commands and events.
 
-### 6. The notch panel
+### 7. The notch panel
 
 The black notch around the camera expands on hover into a small control
 strip: music, background sound, keyboard sound. On Macs without a notch, a
@@ -119,7 +126,7 @@ pill at the top center.
   to Music and Spotify, and how open source notch apps get "now playing"
   today. Decide what we can support reliably.
 
-### 7. Per-app rules
+### 8. Per-app rules
 
 - Mute or use another switch per frontmost app (e.g. silent in Zoom, a
   quiet switch in the terminal), from the frontmost app's bundle id.
@@ -146,6 +153,113 @@ pill at the top center.
   and tests it on Ubuntu). Waiting on a first real-desktop test with the
   checklist in the README; then packaging (`.deb` / AppImage via Tauri).
 - **Windows:** capture is the only platform layer left to write.
+
+## Feature candidates (from Clicking and Mechvibes)
+
+Everything the two apps that inspire keymesh do, mapped on 2026-11-30 from
+their sites, docs and release notes: **Clicking** (useclicking.vercel.app,
+paid, closed source, macOS + Windows) and **Mechvibes 3** (MIT, Rust,
+Windows/Linux/macOS, plus mechvibes.com's pack library and editor).
+Features keymesh already has are left out of the tables (see *Already
+covered*).
+
+*Suggested* is a first lean against "calm first, few choices", not a
+decision: deciding is step 1 above.
+
+### Sound and shaping
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Tone pad: one 2D control, body ↔ bite and open ↔ felt, shapes any switch live; named presets (Deep thock, Creamy, Natural, Poppy, Glass clack) | Clicking | `ToneConfig` has the knobs, no control | **yes**: one control instead of more switches |
+| "Playful" non-switch sounds (marimba, kalimba, bubble wrap, frogs, raygun) | Clicking | — | maybe: a soft kalimba or marimba could be calming; the joke ones aren't |
+| More switches (Clicking has 48) | Clicking | 23 | maybe: only clearly different ones, keep it near 30 |
+| Favorite (starred) packs shown first | Mechvibes | — | maybe, with the UI |
+| Volume boost above 100% | Mechvibes | — | no: loud isn't calm, and it clips |
+
+### Devices
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Play only when headphones are on | Clicking | — | **yes**: quiet for the room by default |
+| Ignore software-typed keys (IME rewrites, AutoHotkey, text expanders, password managers) | Mechvibes | — | **yes**: a burst of clicks nobody typed is noise |
+| Scroll-wheel tick sound | both | — | maybe: for wheels with notches only |
+| Extra mouse buttons (4–8) | Mechvibes | buttons are captured, one pack plays all | has, effectively |
+| Force Touch trackpad haptics on clicks, scroll or keys (3 strengths) | Clicking | — | maybe: tactile, silent, Mac only |
+| Pick the output device in the app | Mechvibes | follows the system default | maybe |
+| Turn off sound for one keyboard or mouse | Mechvibes | — | maybe |
+
+### Context
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Per-app rules: own switch or mute per app | Clicking | planned (step 8) | **yes** |
+| Calls: keep, soften or mute while the microphone is in use | both | — | **yes**: nobody wants clicks in a meeting |
+| Quiet hours (silent between two times) | Clicking | — | **yes**: small, very calm |
+| Step aside in full-screen apps | Clicking | — | maybe |
+| A status line saying why there's no sound (paused, muted here, quiet hours, waiting for headphones, in a call) | Clicking | partial (permission and output notices) | **yes**, once there are rules |
+
+### Controls and UI
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Global hotkey to toggle sound | both | — | **yes** |
+| Hotkeys for previous/next switch and volume (opt-in) | Clicking | — | maybe |
+| Live notch that widens while typing, shows words per minute or a level meter | Clicking | notch panel planned (step 7) | decide what the notch shows; WPM may add pressure |
+| Mini on-screen keyboard that lights up as you type | Clicking | — | maybe: playful, but one more thing on screen |
+| Hide keymesh's menu bar icon (or the whole Mac menu bar) | Clicking | — | maybe, with the notch |
+| A full app window (home, packs, ambience, settings) | Mechvibes | menu only | the owner's UI |
+| Themes, a theme gallery and theme sharing | Mechvibes | — | later, with the UI |
+| Start at login, start hidden, one copy at a time | Mechvibes | — | **yes**, with the `.app` (step 4) |
+
+### Ambience
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Ambience loops (Clicking: rain, ocean, fireplace, brown noise; Mechvibes: 10 incl. thunderstorm, stream, crickets, coffee shop) | both | planned (step 5) | **yes** |
+| Mix several at once, each with its own volume | Mechvibes | — | maybe: one bed at a time is calmer to choose |
+| Your own file on repeat (a lo-fi track, a café recording) | Mechvibes | — | **yes**: cheap, personal |
+| Mute ambience apart from the keys (or together) | Mechvibes | — | **yes**, with ambience |
+
+### Packs and community
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Import a plain folder of audio files by name (`down`, `up`, `space`… in WAV/AIFF/MP3/M4A/FLAC), no manifest | Clicking | folder packs need `pack.toml` | **yes**: easiest way to share a sound |
+| Import a ZIP pack, validated, hot-loaded without a restart | Mechvibes | folder + restart | **yes** |
+| Online pack library: browse, filter by category/tags/license, ratings, downloads, one-click install, auto-update | Mechvibes | — | later: the collaborative idea; could start as a curated GitHub repo of packs |
+| Publish a pack with a license (CC BY, MIT, CC0…) and new revisions; short links | Mechvibes | via pull request | later, with the library |
+| Browser pack editor (slice a recording, auto-detect presses, even from a typing video) | Mechvibes | `keymesh-record` and `keymesh-pack slice` | no: covered natively |
+| Record your keyboard and share the pack in one go | neither | record only | later: keymesh's own twist |
+| Makers directory, leaderboard | Mechvibes | — | no: competition isn't calm |
+
+### Stats
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Daily key counts and best typing speed, kept locally | Clicking | — | maybe: could turn into a score to beat |
+
+### Platform, updates, money, privacy
+
+| Feature | Who has it | keymesh | Suggested |
+|---|---|---|---|
+| Windows | both | — | later |
+| Update in the app, or a notice with a link (verified downloads) | both | — | maybe: Homebrew's `brew upgrade` may be enough |
+| Headless mode for a one-off run (`--headless --soundpack …`) | Mechvibes | — | maybe |
+| Debug page, export logs, per-keystroke timing trace | Mechvibes | logs; timing example | has, mostly |
+| Anonymous launch ping (opt-out) | Mechvibes | — | no: nothing leaves the computer |
+| Paid license ($4.99, 3 computers) | Clicking | — | no: free and MIT |
+| Donations (Buy Me a Coffee, PayPal) | Mechvibes | — | maybe, later |
+
+### Already covered
+
+Separate press and release sounds for letters, space and big keys; per-key
+character and humanised variation; harder when fast, softer when slow (and
+more: pauses, fusion, repeats); stereo by key; volume apart from the system;
+mouse sounds; trackpad sounds (neither app has them on Linux); own sounds
+from a folder; Mechvibes pack import; up to 32 voices without clicks; steady
+timing; holding a key stays quiet (auto-repeat never sounds); Linux on
+Wayland and X11 with hotplug; nothing about typing kept or sent; password
+fields hidden by macOS.
 
 ## Known gaps and debt
 
