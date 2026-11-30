@@ -101,6 +101,93 @@ fn macos_column(code: u16) -> Option<f32> {
     })
 }
 
+/// Key ids for Linux keys with no macOS twin start here.
+const LINUX_ONLY_BASE: u32 = 0x2000;
+
+/// A Linux input key code (`KEY_*` from `linux/input-event-codes.h`) as a
+/// keymesh key. Keys are given their macOS twin's id, so a key keeps the
+/// same character and place on both systems. Pure, testable anywhere.
+pub fn linux_key(code: u16) -> Key {
+    match linux_to_macos(code) {
+        Some(mac) => macos_key(mac),
+        None => Key::new(LINUX_ONLY_BASE + code as u32, KeyClass::Generic),
+    }
+}
+
+/// The macOS virtual key code for the same physical key (ANSI positions).
+fn linux_to_macos(code: u16) -> Option<u16> {
+    Some(match code {
+        1 => 53,   // escape
+        2 => 18,   // 1
+        3 => 19,   // 2
+        4 => 20,   // 3
+        5 => 21,   // 4
+        6 => 23,   // 5
+        7 => 22,   // 6
+        8 => 26,   // 7
+        9 => 28,   // 8
+        10 => 25,  // 9
+        11 => 29,  // 0
+        12 => 27,  // -
+        13 => 24,  // =
+        14 => 51,  // backspace
+        15 => 48,  // tab
+        16 => 12,  // q
+        17 => 13,  // w
+        18 => 14,  // e
+        19 => 15,  // r
+        20 => 17,  // t
+        21 => 16,  // y
+        22 => 32,  // u
+        23 => 34,  // i
+        24 => 31,  // o
+        25 => 35,  // p
+        26 => 33,  // [
+        27 => 30,  // ]
+        28 => 36,  // enter
+        29 => 59,  // left control
+        30 => 0,   // a
+        31 => 1,   // s
+        32 => 2,   // d
+        33 => 3,   // f
+        34 => 5,   // g
+        35 => 4,   // h
+        36 => 38,  // j
+        37 => 40,  // k
+        38 => 37,  // l
+        39 => 41,  // ;
+        40 => 39,  // '
+        41 => 50,  // `
+        42 => 56,  // left shift
+        43 => 42,  // backslash
+        44 => 6,   // z
+        45 => 7,   // x
+        46 => 8,   // c
+        47 => 9,   // v
+        48 => 11,  // b
+        49 => 45,  // n
+        50 => 46,  // m
+        51 => 43,  // ,
+        52 => 47,  // .
+        53 => 44,  // /
+        54 => 60,  // right shift
+        56 => 58,  // left alt
+        57 => 49,  // space
+        58 => 57,  // caps lock
+        96 => 76,  // keypad enter
+        97 => 62,  // right control
+        100 => 61, // right alt
+        103 => 126, // up
+        105 => 123, // left
+        106 => 124, // right
+        108 => 125, // down
+        111 => 117, // delete
+        125 => 55, // left meta (super)
+        126 => 54, // right meta
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +202,27 @@ mod tests {
         assert_eq!(macos_key(55).class, KeyClass::Modifier); // command
         assert_eq!(macos_key(0).class, KeyClass::Generic); // a
         assert_eq!(macos_key(53).class, KeyClass::Generic); // escape
+    }
+
+    #[test]
+    fn linux_keys_match_their_mac_twins() {
+        for (linux, mac) in [(30, 0), (57, 49), (28, 36), (14, 51), (42, 56), (125, 55), (38, 37)] {
+            assert_eq!(linux_key(linux), macos_key(mac), "linux {linux} vs mac {mac}");
+        }
+        assert_eq!(linux_key(57).class, KeyClass::Space);
+        assert_eq!(linux_key(29).class, KeyClass::Modifier, "left control");
+        assert!(linux_key(30).x < -50 && linux_key(28).x > 50, "a on the left, enter on the right");
+        let f13 = linux_key(183);
+        assert_eq!((f13.id, f13.class, f13.x), (LINUX_ONLY_BASE + 183, KeyClass::Generic, 0));
+    }
+
+    #[test]
+    fn every_linux_letter_has_a_distinct_key() {
+        let letters: Vec<u16> = (16..=25).chain(30..=38).chain(44..=50).collect();
+        let mut ids: Vec<u32> = letters.iter().map(|&c| linux_key(c).id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 26);
     }
 
     #[test]

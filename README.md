@@ -27,8 +27,9 @@ What comes next: [`docs/next-steps.md`](docs/next-steps.md).
 
 ## Status
 
-v0.2.1, macOS only. Menu bar app with built-in switches grouped by how they
-sound — *Creamy*, *Thocky*, *Clacky*, *Clicky* (`packs/catalog.toml`) —
+v0.4 on macOS; Linux is new and not yet tried on a real desktop (see
+*Linux*). Menu bar app with 23 built-in switches grouped by how they sound —
+*Creamy*, *Thocky*, *Clacky*, *Clicky*, *Quiet* (`packs/catalog.toml`) —
 rather than by name.
 Your own packs go in `~/.config/keymesh/packs/<name>/`. Settings live in
 `~/.config/keymesh/config.toml`.
@@ -52,6 +53,64 @@ the terminal app. Once granted, keymesh starts listening on its own.
 
 From the menu: sound on/off, click sounds for the mouse and trackpad, volume,
 switch, open/reload the config, quit.
+
+## Linux
+
+New, not yet tried on a real Linux desktop: please report what works.
+Works under Wayland and X11: keymesh reads the input devices directly
+(`/dev/input`), which needs your user in the `input` group.
+
+**1. Build dependencies**
+
+```sh
+# Debian / Ubuntu / Mint / Pop!_OS
+sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev \
+  libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+# Fedora
+sudo dnf install gcc pkgconf alsa-lib-devel webkit2gtk4.1-devel gtk3-devel \
+  libappindicator-gtk3-devel librsvg2-devel libxdo-devel openssl-devel
+# Arch / Manjaro
+sudo pacman -S --needed base-devel alsa-lib webkit2gtk-4.1 gtk3 \
+  libayatana-appindicator librsvg xdotool openssl
+```
+
+And Rust: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+
+**2. Keyboard access**
+
+```sh
+sudo usermod -aG input $USER
+```
+
+Then log out and back in (or reboot). `groups` should now list `input`.
+
+**3. Run**
+
+```sh
+git clone https://github.com/MaedaArthur/keymesh && cd keymesh
+RUST_LOG=info cargo run --release -p keymesh
+```
+
+The log lists the devices it found (`capture: Keyboard …`, `capture:
+Pointer(Trackpad) …`). A keycap icon appears in the tray. On GNOME the tray
+needs the *AppIndicator and KStatusNotifierItem Support* extension; KDE,
+Cinnamon, XFCE and others show it as is.
+
+**What to check**
+
+1. Typing makes sound, with no noticeable lag (on speakers or wired
+   headphones).
+2. Shift, Ctrl, Alt and Super play a press when going down and a release
+   when coming up.
+3. Holding a key plays one press, not a stream of them.
+4. *Click sounds ▸ On*, then a mouse click and a touchpad click each play
+   their own sound (the touchpad's is a soft pop). Tapping the touchpad
+   doesn't click: only a real press of it does.
+5. Unplugging and replugging a USB keyboard keeps working within ~2 s.
+6. Switching *Switch ▸* packs and *Volume* takes effect at once.
+
+If there is no sound at all, check the log for `audio:` lines (the output
+device it picked) and `capture:` lines (the devices it can read).
 
 ## Listen without typing
 

@@ -50,6 +50,9 @@ fn main() -> Result<()> {
 
     if !keymesh_capture::has_permission() {
         keymesh_capture::request_permission();
+        if cfg!(target_os = "linux") {
+            bail!("{}", keymesh_capture::permission_help());
+        }
         bail!("this terminal needs Input Monitoring (System Settings ▸ Privacy & Security). Allow it and run again.");
     }
 
@@ -100,7 +103,7 @@ fn main() -> Result<()> {
     let (audio, rate, origin) = mic.stop();
 
     if audio.iter().all(|v| v.abs() < 1e-4) {
-        bail!("the microphone recorded silence. Allow Microphone for this terminal (System Settings ▸ Privacy & Security) and try again.");
+        bail!("the microphone recorded silence. Allow the microphone for this terminal (on macOS: System Settings ▸ Privacy & Security) and try again.");
     }
     let events = events.lock().map(|e| e.clone()).unwrap_or_default();
     let marks = marks(&events, origin);

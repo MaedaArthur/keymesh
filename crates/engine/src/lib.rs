@@ -20,7 +20,11 @@ use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamC
 use keymesh_sound::{Mixer, SampleBank, VoiceSpec};
 
 /// Frames per callback we ask for: ~1.3 ms at 48 kHz.
+#[cfg(not(target_os = "linux"))]
 const TARGET_BUFFER: u32 = 64;
+/// ALSA (and PipeWire behind it) underruns at 64; 256 is ~5 ms at 48 kHz.
+#[cfg(target_os = "linux")]
+const TARGET_BUFFER: u32 = 256;
 const QUEUE: usize = 256;
 const VOICES: usize = 32;
 const SCRATCH: usize = 8192;

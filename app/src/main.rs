@@ -275,7 +275,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         }
     }
     if !state.listening.load(Ordering::Relaxed) {
-        notices.push(MenuItem::with_id(app, "permission", "⚠️ Allow keyboard access…", true, None::<&str>)?);
+        let label = if cfg!(target_os = "linux") { "⚠️ Keyboard access: join the input group…" } else { "⚠️ Allow keyboard access…" };
+        notices.push(MenuItem::with_id(app, "permission", label, true, None::<&str>)?);
     }
     if let Status::Failed(e) = state.engine.status() {
         notices.push(disabled(app, &format!("⚠️ No audio output: {e}"))?);
@@ -394,13 +395,16 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             persist(&state);
         }
         "open-config" => {
-            let _ = Command::new("open").arg("-t").arg(config::path()).spawn();
+            open(&config::path().to_string_lossy(), true);
         }
         "reload" => reload(&state),
         "permission" => {
             keymesh_capture::request_permission();
             if let Some(url) = keymesh_capture::permission_settings_url() {
-                let _ = Command::new("open").arg(url).spawn();
+                open(url, false);
+            } else {
+                log::warn!("{}", keymesh_capture::permission_help());
+                open(LINUX_SETUP, false);
             }
         }
         "quit" => app.exit(0),
@@ -417,6 +421,21 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
         }
     }
     refresh_menu(app);
+}
+
+/// How to set keymesh up on Linux (the input group), for the menu's notice.
+const LINUX_SETUP: &str = "https://github.com/MaedaArthur/keymesh#linux";
+
+/// Opens a file or URL with the desktop's default app; `text` asks macOS for
+/// its text editor.
+fn open(target: &str, text: bool) {
+    let mut command = if cfg!(target_os = "macos") { Command::new("open") } else { Command::new("xdg-open") };
+    if text && cfg!(target_os = "macos") {
+        command.arg("-t");
+    }
+    if let Err(e) = command.arg(target).spawn() {
+        log::warn!("opening {target}: {e}");
+    }
 }
 
 fn switch_pack(state: &AppState, name: &str) {

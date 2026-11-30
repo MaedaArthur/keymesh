@@ -5,10 +5,12 @@
 use keymesh_variation::KeyEvent;
 
 mod layout;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-pub use layout::macos_key;
+pub use layout::{linux_key, macos_key};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {
@@ -21,7 +23,7 @@ pub enum CaptureError {
 impl std::fmt::Display for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CaptureError::PermissionDenied => write!(f, "keyboard monitoring permission not granted"),
+            CaptureError::PermissionDenied => write!(f, "{}", permission_help()),
             CaptureError::Unsupported => write!(f, "key capture is not supported on this platform yet"),
             CaptureError::Other(e) => write!(f, "{e}"),
         }
@@ -53,6 +55,8 @@ pub fn pointer_key(button: u32, source: Source) -> keymesh_variation::Key {
 pub struct Capture {
     #[cfg(target_os = "macos")]
     _inner: macos::Tap,
+    #[cfg(target_os = "linux")]
+    _inner: linux::Tap,
 }
 
 /// Starts listening; `on_event` runs on the capture thread.
@@ -61,7 +65,11 @@ pub fn start(on_event: impl FnMut(Source, KeyEvent) + Send + 'static) -> Result<
     {
         macos::Tap::start(Box::new(on_event)).map(|inner| Capture { _inner: inner })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::Tap::start(Box::new(on_event)).map(|inner| Capture { _inner: inner })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = on_event;
         Err(CaptureError::Unsupported)
@@ -74,13 +82,27 @@ pub fn has_permission() -> bool {
     {
         macos::has_permission()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::has_permission()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         false
     }
 }
 
-/// Asks the OS for keyboard monitoring (shows the system prompt once).
+/// What the user has to do to let keymesh hear the keyboard, in a sentence.
+pub fn permission_help() -> &'static str {
+    if cfg!(target_os = "linux") {
+        "keymesh needs to read /dev/input: run `sudo usermod -aG input $USER`, then log out and back in"
+    } else {
+        "keyboard monitoring permission not granted"
+    }
+}
+
+/// Asks the OS for keyboard monitoring (shows the system prompt once; on
+/// Linux there is no prompt, see [`permission_help`]).
 pub fn request_permission() {
     #[cfg(target_os = "macos")]
     macos::request_permission();

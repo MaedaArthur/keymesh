@@ -142,8 +142,10 @@ pill at the top center.
   like Clicking's tone pad; the parameters already exist in `ToneConfig`.
 - **Mouse wheel ticks** for wheels with notches (not trackpad scrolling,
   which macOS marks as continuous).
-- **Windows and Linux:** capture is the only platform layer (Linux on
-  Wayland needs `evdev`).
+- **Linux:** ported (evdev capture, works on Wayland and X11; CI builds
+  and tests it on Ubuntu). Waiting on a first real-desktop test with the
+  checklist in the README; then packaging (`.deb` / AppImage via Tauri).
+- **Windows:** capture is the only platform layer left to write.
 
 ## Known gaps and debt
 
