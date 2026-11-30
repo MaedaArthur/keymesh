@@ -66,6 +66,17 @@ enum Command {
         /// How much quieter the highs get, in dB.
         #[arg(long, default_value_t = 6.0)]
         cut_db: f64,
+        /// Add a broad bump of --body-db around this frequency (Hz).
+        #[arg(long, default_value_t = 450.0)]
+        body_hz: f64,
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        body_db: f64,
+        /// Add a little room: a diffuse tail falling 60 dB over this many ms (0 = none).
+        #[arg(long, default_value_t = 0.0)]
+        room_ms: f64,
+        /// How loud the room tail is against the dry sound, in dB.
+        #[arg(long, default_value_t = -12.0, allow_hyphen_values = true)]
+        room_db: f64,
         /// The pack's level_db (character on top of the shared loudness).
         #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
         level_db: f64,
@@ -106,8 +117,9 @@ fn main() -> Result<()> {
             let sources = slice::Sources { generic: letters, space, enter, backspace, modifier };
             slice::slice(&sources, &out_dir, &name, &description, gap_ms, highpass)
         }
-        Command::Soften { base_pack, out_dir, name, description, from_hz, cut_db, level_db } => {
-            voice::soften(&base_pack, &out_dir, &name, &description, from_hz, cut_db, level_db).map(|_| ())
+        Command::Soften { base_pack, out_dir, name, description, from_hz, cut_db, body_hz, body_db, room_ms, room_db, level_db } => {
+            let how = voice::Softening { from_hz, cut_db, body_hz, body_db, room_ms, room_db, level_db };
+            voice::soften(&base_pack, &out_dir, &name, &description, &how).map(|_| ())
         }
         Command::MatchVoice { base_pack, out_dir, refs, name, description, max_db } => {
             voice::match_voice(&base_pack, &out_dir, &refs, &name, &description, max_db).map(|_| ())

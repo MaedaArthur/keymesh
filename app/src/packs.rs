@@ -76,6 +76,30 @@ fn catalog_file() -> Vec<CategoryEntry> {
         .unwrap_or_default()
 }
 
+/// Click packs (`pointer/<name>`), embedded and your own, by name.
+pub fn pointer_catalog() -> Vec<PackInfo> {
+    let mut ids: Vec<String> = PACKS
+        .get_dir("pointer")
+        .map(|d| {
+            d.dirs()
+                .filter_map(|d| d.path().file_name()?.to_str().map(|n| format!("pointer/{n}")))
+                .filter(|id| embedded_file(id, "pack.toml").is_some())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Ok(entries) = std::fs::read_dir(user_dir().join("pointer")) {
+        for e in entries.flatten() {
+            let id = format!("pointer/{}", e.file_name().to_string_lossy());
+            if e.path().join("pack.toml").is_file() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    let mut packs: Vec<PackInfo> = ids.into_iter().map(|id| PackInfo { name: display_name(&id), id }).collect();
+    packs.sort_by_key(|p| p.name.to_lowercase());
+    packs
+}
+
 /// The pack's display name from its manifest, or its id.
 fn display_name(id: &str) -> String {
     let user = std::fs::read_to_string(user_dir().join(id).join("pack.toml")).ok();
@@ -170,6 +194,8 @@ mod tests {
         }
         // Click packs aren't switches: they stay out of the Switch menu.
         assert!(!embedded_ids().iter().any(|id| id.starts_with("pointer")));
+        let clicks: Vec<String> = pointer_catalog().into_iter().map(|p| p.id).collect();
+        assert!(clicks.contains(&"pointer/trackpad-air".to_string()) && clicks.contains(&"pointer/mouse".to_string()));
     }
 
     #[test]

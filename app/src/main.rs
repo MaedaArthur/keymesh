@@ -289,7 +289,18 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let sep = || PredefinedMenuItem::separator(app);
     let sound = CheckMenuItem::with_id(app, "toggle", "Sound on", true, config.enabled, None::<&str>)?;
-    let clicks = CheckMenuItem::with_id(app, "clicks", "Click sounds (mouse & trackpad)", true, config.pointer.enabled, None::<&str>)?;
+    // Clicks: on/off, then a sound for the mouse and one for the trackpad.
+    let click_packs = packs::pointer_catalog();
+    let mut click_items = vec![CheckMenuItem::with_id(app, "clicks", "On", true, config.pointer.enabled, None::<&str>)?.kind()];
+    for (slot, label, current) in [("mouse", "Mouse", &config.pointer.mouse), ("trackpad", "Trackpad", &config.pointer.trackpad)] {
+        click_items.push(PredefinedMenuItem::separator(app)?.kind());
+        click_items.push(disabled(app, label)?.kind());
+        for p in &click_packs {
+            let item = CheckMenuItem::with_id(app, format!("{slot}:{}", p.id), &p.name, true, p.id == *current, None::<&str>)?;
+            click_items.push(item.kind());
+        }
+    }
+    let clicks = Submenu::with_items(app, "Click sounds", true, &click_items.iter().map(|k| k as &dyn IsMenuItem<Wry>).collect::<Vec<_>>())?;
     let current_volume = (config.volume * 100.0).round() as u32;
     let volume_items = VOLUMES
         .iter()
@@ -369,6 +380,19 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             state.core.lock().unwrap().clicks_enabled = enabled;
             persist(&state);
         }
+        _ if id.starts_with("mouse:") || id.starts_with("trackpad:") => {
+            let (slot, pack) = id.split_once(':').unwrap_or_default();
+            {
+                let mut config = state.config.lock().unwrap();
+                if slot == "mouse" {
+                    config.pointer.mouse = pack.into();
+                } else {
+                    config.pointer.trackpad = pack.into();
+                }
+            }
+            switch_clicks(&state);
+            persist(&state);
+        }
         "open-config" => {
             let _ = Command::new("open").arg("-t").arg(config::path()).spawn();
         }
@@ -406,6 +430,20 @@ fn switch_pack(state: &AppState, name: &str) {
     let mut core = state.core.lock().unwrap();
     core.pack = pack;
     state.engine.set_bank(core.bank());
+}
+
+/// Reloads the click packs from the config and hands the engine the new bank.
+fn switch_clicks(state: &AppState) {
+    let config = state.config.lock().unwrap().clone();
+    let (clicks, warning) = load_clicks(&config, rand::random());
+    if let Some(w) = &warning {
+        log::warn!("{w}");
+    }
+    let mut core = state.core.lock().unwrap();
+    core.clicks = clicks;
+    state.engine.set_bank(core.bank());
+    drop(core);
+    *state.pack_warning.lock().unwrap() = warning;
 }
 
 fn reload(state: &AppState) {

@@ -1,0 +1,10 @@
+These are the trackpad recordings below, reshaped by keymesh-pack soften
+(EQ: from 0 dB at 800 Hz sloping to -12 dB two octaves up, +5 dB around 420 Hz; a 500 ms room tail at -8 dB).
+
+These recordings are cut from justamudkip, "Clicking on Laptop Trackpad":
+https://freesound.org/people/justamudkip/sounds/854747/
+
+The sources are dedicated to the public domain under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Sliced into press and release takes with `keymesh-pack slice`.

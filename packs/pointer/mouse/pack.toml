@@ -1,4 +1,4 @@
-name = "Mouse"
+name = "Mouse Click"
 description = "A computer mouse: a crisp click down, a lighter one up."
 level_db = -2.0
 lead_in_ms = 10.0

@@ -457,6 +457,15 @@ cut with `keymesh-pack slice`, 2 dB under the keys. Their samples join the
 keys' in one merged bank (`SampleBank::merged`), so the engine is unchanged.
 Off by default; `[pointer] enabled` or *Click sounds* in the menu.
 
+The trackpad shouldn't sound like a mouse button: its default is **Air**,
+the trackpad recording muffled to a soft pop (highs sloping to -12 dB from
+800 Hz, +5 dB around 420 Hz) with a little room, made by `keymesh-pack
+soften --body-db --room-ms`. The room is a diffuse tail of darkened,
+decaying noise (8 ms pre-delay, -8 dB, 60 dB down in 500 ms): noise has no
+notes, so it adds air without the glassy ring of the rejected body modes.
+*Click sounds* in the menu picks one pack for the mouse and one for the
+trackpad.
+
 ## Distribution
 
 A Homebrew formula from the repo (own tap), building from source — a binary

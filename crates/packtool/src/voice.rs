@@ -238,7 +238,8 @@ pub fn match_voice(base: &Path, out: &Path, refs: &[PathBuf], name: &str, descri
         file_name(base),
         name
     );
-    write_voiced(base, out, &min_phase_fir(&gains, 2048), name, &description, None, &note)?;
+    let h = min_phase_fir(&gains, 2048);
+    write_voiced(base, out, &|x: &[f64]| apply(x, &h), name, &description, None, &note)?;
     Ok(Voicing { gains })
 }
 
@@ -254,22 +255,75 @@ pub fn soft_gains(from_hz: f64, cut_db: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Softens a pack's highs (see [`soft_gains`]) and sets its level.
-pub fn soften(base: &Path, out: &Path, name: &str, description: &str, from_hz: f64, cut_db: f64, level_db: f64) -> Result<Voicing> {
-    let gains = soft_gains(from_hz, cut_db);
+/// A broad bump of `db` around `hz`, one octave wide: body without a ring.
+pub fn body_gains(hz: f64, db: f64) -> Vec<f64> {
+    bands().iter().map(|&f| db * (-(f / hz).log2().powi(2) / (2.0 * 0.5 * 0.5)).exp()).collect()
+}
+
+/// How [`soften`] reshapes a pack.
+pub struct Softening {
+    /// Highs: 0 dB at `from_hz`, sloping to `-cut_db` two octaves up.
+    pub from_hz: f64,
+    pub cut_db: f64,
+    /// A broad bump of `body_db` around `body_hz` (0 = none).
+    pub body_hz: f64,
+    pub body_db: f64,
+    /// A little room: a tail falling 60 dB over `room_ms` (0 = none) at `room_db`.
+    pub room_ms: f64,
+    pub room_db: f64,
+    pub level_db: f64,
+}
+
+/// Softens a pack's highs (see [`soft_gains`]), optionally adds body and a
+/// little room, and sets its level.
+pub fn soften(base: &Path, out: &Path, name: &str, description: &str, how: &Softening) -> Result<Voicing> {
+    let mut gains = soft_gains(how.from_hz, how.cut_db);
+    if how.body_db != 0.0 {
+        gains.iter_mut().zip(body_gains(how.body_hz, how.body_db)).for_each(|(g, b)| *g += b);
+    }
     let eq: Vec<String> = bands().iter().zip(&gains).map(|(c, g)| format!("{c:.0}:{g:+.1}")).collect();
     println!("EQ (Hz: dB): {}", eq.join("  "));
-    let note = format!(
-        "These are the {} recordings below with their highs softened by\nkeymesh-pack soften (EQ only: from 0 dB at {from_hz} Hz sloping to -{cut_db} dB\ntwo octaves up).",
-        file_name(base)
+    let h = min_phase_fir(&gains, 2048);
+    let room = (how.room_ms > 0.0).then(|| crate::room::impulse_response(how.room_ms, how.room_db, 0x5eed));
+    let process = |x: &[f64]| {
+        let y = apply(x, &h);
+        let Some(ir) = &room else { return y };
+        let mut y = crate::room::convolve(&y, ir);
+        let tail = y.len().min((RATE as f64 * 0.01) as usize);
+        let from = y.len() - tail;
+        for (i, v) in y[from..].iter_mut().enumerate() {
+            *v *= 1.0 - i as f64 / (tail.max(2) - 1) as f64;
+        }
+        y
+    };
+    let mut note = format!(
+        "These are the {} recordings below, reshaped by keymesh-pack soften\n(EQ: from 0 dB at {} Hz sloping to -{} dB two octaves up",
+        file_name(base),
+        how.from_hz,
+        how.cut_db
     );
-    write_voiced(base, out, &min_phase_fir(&gains, 2048), name, description, Some(level_db), &note)?;
+    if how.body_db != 0.0 {
+        note += &format!(", {:+} dB around {} Hz", how.body_db, how.body_hz);
+    }
+    if how.room_ms > 0.0 {
+        note += &format!("; a {} ms room tail at {} dB", how.room_ms, how.room_db);
+    }
+    note += ").";
+    write_voiced(base, out, &process, name, description, Some(how.level_db), &note)?;
     Ok(Voicing { gains })
 }
 
-/// Writes `base` filtered through `h` into `out`, with a new name and
-/// description (and level, if given) and a note on top of the LICENSE.
-fn write_voiced(base: &Path, out: &Path, h: &[f64], name: &str, description: &str, level_db: Option<f64>, note: &str) -> Result<()> {
+/// Writes every take of `base`, run through `process`, into `out`, with a new
+/// name and description (and level, if given) and a note on top of the LICENSE.
+fn write_voiced(
+    base: &Path,
+    out: &Path,
+    process: &dyn Fn(&[f64]) -> Vec<f64>,
+    name: &str,
+    description: &str,
+    level_db: Option<f64>,
+    note: &str,
+) -> Result<()> {
     if out.exists() {
         fs::remove_dir_all(out)?;
     }
@@ -282,7 +336,7 @@ fn write_voiced(base: &Path, out: &Path, h: &[f64], name: &str, description: &st
             continue;
         }
         let rel = src.strip_prefix(base)?;
-        write_wav(&out.join(rel), &apply(&check_rate(&src)?, h))?;
+        write_wav(&out.join(rel), &process(&check_rate(&src)?))?;
     }
 
     let manifest = out.join("pack.toml");
@@ -347,6 +401,15 @@ fn collect_wavs(dir: &Path, into: &mut Vec<PathBuf>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_body_bump_is_broad_and_centered() {
+        let g = body_gains(450.0, 4.0);
+        let at = |hz: f64| g[bands().iter().position(|f| (f / hz - 1.0).abs() < 0.12).unwrap()];
+        assert!((at(450.0) - 4.0).abs() < 0.3);
+        assert!(at(315.0) > 2.0 && at(630.0) > 2.0, "still lifted half an octave away");
+        assert!(at(3000.0).abs() < 0.05 && at(60.0).abs() < 0.05, "gone far away");
+    }
 
     #[test]
     fn soft_gains_leave_the_body_and_slope_down_the_highs() {

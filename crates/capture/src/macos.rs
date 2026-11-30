@@ -133,7 +133,11 @@ fn run(sink: Sink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(), Capture
                 let button = event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER) as u32;
                 let subtype = event.get_integer_value_field(EventField::MOUSE_EVENT_SUB_TYPE);
                 let source = pointer_source(subtype);
-                log::debug!("capture: mouse button {button} {}, subtype {subtype}", if down { "down" } else { "up" });
+                let pressure = event.get_double_value_field(EventField::MOUSE_EVENT_PRESSURE);
+                log::debug!(
+                    "capture: mouse button {button} {}, subtype {subtype}, pressure {pressure:.2} → {source:?}",
+                    if down { "down" } else { "up" }
+                );
                 let key = pointer_key(button, source);
                 if let Ok(mut guard) = state.lock() {
                     let (sink, _) = &mut *guard;

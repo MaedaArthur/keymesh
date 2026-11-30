@@ -35,7 +35,7 @@ pub struct PointerConfig {
 
 impl Default for PointerConfig {
     fn default() -> Self {
-        PointerConfig { enabled: false, mouse: "pointer/mouse".into(), trackpad: "pointer/trackpad".into() }
+        PointerConfig { enabled: false, mouse: "pointer/mouse".into(), trackpad: "pointer/trackpad-air".into() }
     }
 }
 

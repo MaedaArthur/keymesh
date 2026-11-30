@@ -1,4 +1,4 @@
-name = "Trackpad"
+name = "Trackpad Click"
 description = "A laptop trackpad's physical click."
 level_db = -2.0
 lead_in_ms = 10.0
