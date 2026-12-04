@@ -239,7 +239,7 @@ pub fn match_voice(base: &Path, out: &Path, refs: &[PathBuf], name: &str, descri
         name
     );
     let h = min_phase_fir(&gains, 2048);
-    write_voiced(base, out, &|x: &[f64]| apply(x, &h), name, &description, None, &note)?;
+    write_voiced(base, out, &|_: &Path, x: &[f64]| apply(x, &h), name, &description, None, &note)?;
     Ok(Voicing { gains })
 }
 
@@ -285,7 +285,7 @@ pub fn soften(base: &Path, out: &Path, name: &str, description: &str, how: &Soft
     println!("EQ (Hz: dB): {}", eq.join("  "));
     let h = min_phase_fir(&gains, 2048);
     let room = (how.room_ms > 0.0).then(|| crate::room::impulse_response(how.room_ms, how.room_db, 0x5eed));
-    let process = |x: &[f64]| {
+    let process = |_: &Path, x: &[f64]| {
         let y = apply(x, &h);
         let Some(ir) = &room else { return y };
         let mut y = crate::room::convolve(&y, ir);
@@ -313,12 +313,60 @@ pub fn soften(base: &Path, out: &Path, name: &str, description: &str, how: &Soft
     Ok(Voicing { gains })
 }
 
-/// Writes every take of `base`, run through `process`, into `out`, with a new
-/// name and description (and level, if given) and a note on top of the LICENSE.
+/// Pulls a take's tail down: untouched until `hold_ms` past its peak, then
+/// falling 60 dB every `fall_ms` (a straight line in dB, like a damped ring),
+/// and cut once 80 dB down. The attack and the hit itself stay as recorded.
+pub fn shorten(x: &[f64], hold_ms: f64, fall_ms: f64) -> Vec<f64> {
+    let peak = argmax(&envelope(x, SAMPLES_PER_MS, 1e-20)) * SAMPLES_PER_MS;
+    let hold = peak + (hold_ms * SAMPLES_PER_MS as f64) as usize;
+    let db_per_sample = 60.0 / (fall_ms.max(1.0) * SAMPLES_PER_MS as f64);
+    let end = hold + (80.0 / db_per_sample) as usize;
+    x.iter()
+        .take(end)
+        .enumerate()
+        .map(|(n, v)| if n <= hold { *v } else { v * 10f64.powf(-((n - hold) as f64) * db_per_sample / 20.0) })
+        .collect()
+}
+
+/// How [`tighten`] shortens a pack.
+pub struct Tightening {
+    /// Time after each take's peak left as recorded (ms).
+    pub hold_ms: f64,
+    /// Then the tail falls 60 dB over this many ms.
+    pub fall_ms: f64,
+    /// Gain on the release takes (dB): a release that answers the press.
+    pub release_db: f64,
+    pub level_db: f64,
+}
+
+/// Shortens every take's tail (see [`shorten`]), lifts the releases, and sets
+/// the pack's level.
+pub fn tighten(base: &Path, out: &Path, name: &str, description: &str, how: &Tightening) -> Result<()> {
+    let release_gain = 10f64.powf(how.release_db / 20.0);
+    let process = |rel: &Path, x: &[f64]| {
+        let y = shorten(x, how.hold_ms, how.fall_ms);
+        if rel.starts_with("release") { y.iter().map(|v| v * release_gain).collect() } else { y }
+    };
+    let mut note = format!(
+        "These are the {} recordings below, shortened by keymesh-pack tighten\n(tails falling 60 dB over {} ms from {} ms past the peak",
+        file_name(base),
+        how.fall_ms,
+        how.hold_ms
+    );
+    if how.release_db != 0.0 {
+        note += &format!("; releases {:+} dB", how.release_db);
+    }
+    note += ").";
+    write_voiced(base, out, &process, name, description, Some(how.level_db), &note)
+}
+
+/// Writes every take of `base`, run through `process` (given the take's path
+/// inside the pack), into `out`, with a new name and description (and level,
+/// if given) and a note on top of the LICENSE.
 fn write_voiced(
     base: &Path,
     out: &Path,
-    process: &dyn Fn(&[f64]) -> Vec<f64>,
+    process: &dyn Fn(&Path, &[f64]) -> Vec<f64>,
     name: &str,
     description: &str,
     level_db: Option<f64>,
@@ -336,7 +384,7 @@ fn write_voiced(
             continue;
         }
         let rel = src.strip_prefix(base)?;
-        write_wav(&out.join(rel), &process(&check_rate(&src)?))?;
+        write_wav(&out.join(rel), &process(rel, &check_rate(&src)?))?;
     }
 
     let manifest = out.join("pack.toml");
@@ -409,6 +457,24 @@ mod tests {
         assert!((at(450.0) - 4.0).abs() < 0.3);
         assert!(at(315.0) > 2.0 && at(630.0) > 2.0, "still lifted half an octave away");
         assert!(at(3000.0).abs() < 0.05 && at(60.0).abs() < 0.05, "gone far away");
+    }
+
+    #[test]
+    fn shorten_keeps_the_hit_and_pulls_the_tail_down() {
+        let ms = SAMPLES_PER_MS;
+        // A hit at 5 ms ringing out slowly, 300 ms long.
+        let x: Vec<f64> = (0..300 * ms)
+            .map(|n| {
+                let t = n as f64 / ms as f64 - 5.0;
+                if t < 0.0 { 0.0 } else { (-t / 80.0).exp() * (n as f64 * 0.9).sin() }
+            })
+            .collect();
+        let y = shorten(&x, 3.0, 40.0);
+        let hold = 8 * ms; // the peak's 1 ms window starts at 5 ms, plus 3 ms
+        assert_eq!(&y[..=hold], &x[..=hold], "the hit is untouched");
+        let at = |n: usize| y[n] / x[n];
+        assert!((20.0 * at(hold + 40 * ms).abs().log10() + 60.0).abs() < 0.1, "60 dB down one fall later");
+        assert!(y.len() < hold + 54 * ms, "cut once 80 dB down: {} ms", y.len() / ms);
     }
 
     #[test]

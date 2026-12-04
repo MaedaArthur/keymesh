@@ -15,7 +15,7 @@ switches = ["topre", "turquoise", "redink", "mxbrown-pbt"]
 [[category]]
 name = "Clacky"
 about = "Bright and sharp, plastic on plastic"
-switches = ["alpaca", "mxblack", "mxbrown", "mxbrown-abs", "vintage1986"]
+switches = ["alpaca", "mxblack", "crisp", "mxbrown", "mxbrown-abs", "vintage1986"]
 
 [[category]]
 name = "Clicky"
