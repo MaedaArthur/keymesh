@@ -81,6 +81,28 @@ enum Command {
         #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
         level_db: f64,
     },
+    /// Shorten a pack's tails and lift its releases, and set its level.
+    Tighten {
+        base_pack: PathBuf,
+        /// Output pack folder (replaced if it exists).
+        out_dir: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// Time after each take's peak left as recorded (ms).
+        #[arg(long, default_value_t = 3.0)]
+        hold_ms: f64,
+        /// Then the tail falls 60 dB over this many ms.
+        #[arg(long, default_value_t = 40.0)]
+        fall_ms: f64,
+        /// Gain on the release takes, in dB.
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        release_db: f64,
+        /// The pack's level_db (character on top of the shared loudness).
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        level_db: f64,
+    },
     /// Re-voice a pack toward reference audio of another switch (EQ only).
     MatchVoice {
         /// Pack folder to start from.
@@ -120,6 +142,10 @@ fn main() -> Result<()> {
         Command::Soften { base_pack, out_dir, name, description, from_hz, cut_db, body_hz, body_db, room_ms, room_db, level_db } => {
             let how = voice::Softening { from_hz, cut_db, body_hz, body_db, room_ms, room_db, level_db };
             voice::soften(&base_pack, &out_dir, &name, &description, &how).map(|_| ())
+        }
+        Command::Tighten { base_pack, out_dir, name, description, hold_ms, fall_ms, release_db, level_db } => {
+            let how = voice::Tightening { hold_ms, fall_ms, release_db, level_db };
+            voice::tighten(&base_pack, &out_dir, &name, &description, &how)
         }
         Command::MatchVoice { base_pack, out_dir, refs, name, description, max_db } => {
             voice::match_voice(&base_pack, &out_dir, &refs, &name, &description, max_db).map(|_| ())

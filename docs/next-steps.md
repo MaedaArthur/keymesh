@@ -8,17 +8,18 @@ Design and history: [`design/2026-11-29-keymesh-design.md`](design/2026-11-29-ke
 - Menu bar app (Rust + Tauri 2), macOS. Organic key sounds: variation by key,
   pause and speed; real releases; near-simultaneous keys fuse; stereo by key
   position (2 dB at the edges).
-- **23 switches in 5 categories** sorted by sound (`packs/catalog.toml`):
+- **24 switches in 5 categories** sorted by sound (`packs/catalog.toml`):
   Creamy, Thocky, Clacky, Clicky, Quiet. Sources: kbsim (MIT), Mechvibes'
   own Cherry MX packs (MIT, confirmed in mechvibes#120), CC0 recordings from
-  Freesound. Feather is MX Red softened.
+  Freesound. Feather is MX Red softened; Crisp is MX Black voiced toward a
+  typing video and shortened.
 - Every key rings about as long as a letter (0.65–1.3×, enforced on load).
 - Steady timing: key-to-sound spread 0.009 ms inside keymesh (was 1.45 ms).
 - Mouse and trackpad clicks (off by default): Mouse Click, Trackpad Click and
   Air (the trackpad's default), picked per device in *Click sounds*.
 - Tools, all Rust: `keymesh-lab` (render and analyze), `keymesh-record`
   (record your own keyboard), `keymesh-pack` (import-mechvibes, slice,
-  soften, match-voice, describe, tail).
+  soften, tighten, match-voice, describe, tail).
 
 ## How we work (what the owner asked for)
 
@@ -35,7 +36,8 @@ Design and history: [`design/2026-11-29-keymesh-design.md`](design/2026-11-29-ke
   credit). Every pack carries its LICENSE with source and author.
 - **UI is the owner's own flow** (Angular). Code here prepares what the UI
   needs (commands, events, state) but doesn't design screens.
-- **Git:** commit and push straight to `main`, no PRs, never force-push.
+- **Git:** every change on a branch with a pull request (since 2026-12-04);
+  the owner merges. Never force-push `main`.
 
 ## Up next, in order
 
