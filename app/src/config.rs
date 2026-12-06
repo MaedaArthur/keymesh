@@ -17,6 +17,9 @@ pub struct Config {
     pub volume: f32,
     /// Embedded pack name or a folder in `~/.config/keymesh/packs`.
     pub pack: String,
+    /// Launch keymesh when the user logs in. The installer may write this
+    /// line before the first launch; the app makes the OS match it.
+    pub start_at_login: bool,
     pub variation: VariationConfig,
     pub tone: ToneConfig,
     pub pointer: PointerConfig,
@@ -45,6 +48,7 @@ impl Default for Config {
             enabled: true,
             volume: 0.75,
             pack: "cream".into(),
+            start_at_login: false,
             variation: VariationConfig::default(),
             tone: ToneConfig::default(),
             pointer: PointerConfig::default(),
@@ -187,6 +191,19 @@ mod tests {
         let (config, w) = parse("volume = = 3");
         assert_eq!(config, Config::default());
         assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn installer_file_with_only_start_at_login() {
+        // What the install script writes when there's no config yet.
+        for (text, on) in [
+            ("start_at_login = true\n", true),
+            ("# Written by the keymesh installer.\nstart_at_login = false\n", false),
+        ] {
+            let (config, warnings) = parse(text);
+            assert_eq!(config, Config { start_at_login: on, ..Config::default() });
+            assert!(warnings.is_empty(), "{warnings:?}");
+        }
     }
 
     #[test]
