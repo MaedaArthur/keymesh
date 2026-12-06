@@ -31,6 +31,38 @@ principles behind it.
 - Keep each pull request to one change, with a message that says what it
   does and why.
 - If it changes how keymesh sounds, say how you checked it (see below).
+- Give it a [Conventional Commits](https://www.conventionalcommits.org)
+  title, such as `fix: ...` or `feat: ...`. The title becomes the commit
+  message on `main`, and it decides the next version (see
+  [Releasing](#releasing)).
+
+## Releasing
+
+The titles of the pull requests merged since the last release set the next
+version:
+
+| Title | Next version |
+|---|---|
+| `fix: ...` | patch: 0.2.0 → 0.2.1 |
+| `feat: ...` | minor: 0.2.1 → 0.3.0 |
+| `feat!: ...`, or any type with `!` | major: 0.3.0 → 1.0.0 |
+| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | none on their own |
+
+After each merge, release-please updates a pull request titled
+`chore(main): release X.Y.Z`. It sets that version in `app/tauri.conf.json`,
+every `Cargo.toml` and `Cargo.lock`, and adds the merged changes to
+[CHANGELOG.md](CHANGELOG.md). Merge it to ship.
+
+The release workflow then tags the merge commit, builds every platform and
+attaches the bundles to a draft release. Once all of them pass, it publishes
+the release, and the install scripts start serving it. If a build fails, the
+release stays a draft and users keep getting the previous one. Re-run the
+failed jobs if the failure was a flaky runner. If it needs a code fix, delete
+the draft and merge the fix, and the next release pull request ships it.
+
+GitHub doesn't run checks on pull requests that Actions opens, so the
+release pull request starts with none. To run CI and a test build on it,
+close it and reopen it.
 
 ## Adding a sound pack
 

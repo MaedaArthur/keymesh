@@ -87,7 +87,9 @@ Only two steps ever use `sudo`, both on Linux: installing the `.deb` or
 The installer asks before it changes your groups. macOS and Windows need no
 admin rights.
 
-To update, run the same command again.
+To update, run the same command again. What changed in each version is in
+[CHANGELOG.md](CHANGELOG.md) and on the
+[Releases page](https://github.com/MaedaArthur/keymesh/releases).
 
 The script takes a few flags. Pass them after `bash -s --`:
 

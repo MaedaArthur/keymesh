@@ -1,11 +1,25 @@
 name: Release
 
-# Two modes:
-# - A pushed v* tag (v0.1.0) builds every bundle and attaches it to a DRAFT
-#   GitHub Release for that tag. Review the draft and publish it by hand.
-# - Pull requests that touch packaging, and manual runs, build the same
-#   bundles, upload them as workflow artifacts and smoke-test the installers.
-#   They never touch releases.
+# How a release happens:
+# 1. Every push to main runs release-please (release-please-config.json). It
+#    keeps one Release PR open that bumps the version, chosen from the commit
+#    titles since the last release, in app/tauri.conf.json, every Cargo.toml
+#    and Cargo.lock, and adds those commits to CHANGELOG.md.
+# 2. Merging the Release PR is the release. On that push, release-please tags
+#    the merge commit (v0.2.0) and creates a DRAFT GitHub Release for it.
+# 3. The same run builds every bundle and attaches it to the draft. It has to
+#    be the same run: a tag or release made with the default GITHUB_TOKEN
+#    doesn't start other workflows.
+# 4. When every platform has built, `publish` publishes the release and marks
+#    it latest. If any build fails, the release stays a draft. Re-run the
+#    failed jobs and `publish` runs after them.
+#
+# A v* tag pushed by hand still works as a fallback: `draft` creates the draft
+# release itself, then the same builds and `publish` run.
+#
+# Pull requests that touch packaging, and manual runs, build the same bundles,
+# upload them as workflow artifacts and smoke-test the installers. They never
+# touch releases.
 #
 # Release assets have fixed names without the version (keymesh_linux_amd64.deb,
 # ...), so install.sh and install.ps1 can always fetch
@@ -13,6 +27,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   pull_request:
     paths:
@@ -25,80 +40,116 @@ on:
       - install.ps1
   workflow_dispatch:
 
+# On main, a run that's building a release finishes before the next one
+# starts, so two release-please runs never race. Pull requests cancel stale
+# runs.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
-  RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
+  release-please:
+    name: Release PR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # the Release PR branch, the tag and the release
+      pull-requests: write  # opening and updating the Release PR
+      issues: write         # its autorelease labels
+    outputs:
+      created: ${{ steps.release-please.outputs.release_created }}
+      tag: ${{ steps.release-please.outputs.tag_name }}
+      id: ${{ steps.release-please.outputs.id }}
+    steps:
+      # Reads release-please-config.json and .release-please-manifest.json.
+      # Most runs only open or update the Release PR. The run for the merged
+      # Release PR creates the tag and the draft release instead, and sets
+      # release_created.
+      - uses: googleapis/release-please-action@v4
+        id: release-please
+
+  # Gets the draft release ready for the builds: the one release-please just
+  # created, or, for a v* tag pushed by hand, a new one.
   draft:
     name: Draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: release-please
+    if: >-
+      !failure() && !cancelled() &&
+      (needs.release-please.outputs.created == 'true' ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag || github.ref_name }}
+      RELEASE_PLEASE_ID: ${{ needs.release-please.outputs.id }}
+      GH_TOKEN: ${{ github.token }}
     outputs:
       id: ${{ steps.draft.outputs.id }}
+      tag: ${{ env.TAG }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Check the tag matches the app version
         run: |
           version=$(jq -r .version app/tauri.conf.json)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in app/tauri.conf.json"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG doesn't match version $version in app/tauri.conf.json"
             exit 1
           fi
-      # One job creates the draft so the parallel builds below don't race to
-      # create one each. A re-run reuses the draft that's already there.
-      - name: Create the draft release
+      # One job prepares the draft so the parallel builds below don't race to
+      # create one each.
+      - name: Prepare the draft release
         id: draft
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          find_draft() {
-            gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-              --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | \"\(.id) \(.draft)\"" | head -1
-          }
-          found=$(find_draft)
-          if [ -z "$found" ]; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "keymesh $GITHUB_REF_NAME" --notes-file - <<'EOF'
-          ## Install
-
-          **macOS and Linux**
-
-          ```sh
-          curl -fsSL https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.sh | bash
-          ```
-
-          **Windows** (PowerShell)
-
-          ```powershell
-          irm https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.ps1 | iex
-          ```
-
-          Or download a file below: `keymesh_macos_universal.dmg` (macOS 13+, Apple silicon and Intel),
-          `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (other Linux), `keymesh_windows_x64-setup.exe` (Windows).
-          EOF
-            found=$(find_draft)
+          id=$RELEASE_PLEASE_ID
+          if [ -z "$id" ]; then
+            # A tag pushed by hand. A re-run reuses the draft it made before.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
           fi
-          read -r id draft <<<"$found"
-          if [ "$draft" != true ]; then
-            echo "::error::The release for $GITHUB_REF_NAME is already published; not touching it."
+          if [ -z "$id" ]; then
+            # Take the id from the response. Listing releases right after
+            # creating one can miss it.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" -F draft=true --jq .id)
+          fi
+
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
+          if [ "$(jq -r .draft <<<"$release")" != true ]; then
+            echo "::error::The release for $TAG is already published; not touching it."
             exit 1
           fi
+
+          # The changelog section release-please wrote (empty for a tag pushed
+          # by hand), then how to install. A re-run doesn't add it twice.
+          body=$(jq -r '.body // ""' <<<"$release")
+          if [ -z "$body" ]; then
+            body=$(cat .github/release-notes.md)
+          elif ! grep -q '^## Install' <<<"$body"; then
+            body=$(printf '%s\n\n%s' "$body" "$(cat .github/release-notes.md)")
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+            -f name="keymesh $TAG" -f body="$body" >/dev/null
           echo "id=$id" >>"$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.name }}
     needs: draft
-    # Runs when `draft` was skipped (pull requests, manual runs) too.
-    if: ${{ !failure() && !cancelled() }}
+    # Pull requests and manual runs build without a release (`draft` is
+    # skipped for them). A push builds only when there's a draft to fill:
+    # most pushes to main don't release anything.
+    if: >-
+      !failure() && !cancelled() &&
+      (github.event_name != 'push' || needs.draft.result == 'success')
     permissions:
       contents: write
+    env:
+      RELEASE: ${{ needs.draft.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +173,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The release tag. Empty, so the default, for pull requests and
+          # manual runs.
+          ref: ${{ needs.draft.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust-targets }}
@@ -245,3 +300,24 @@ jobs:
           $env:KEYMESH_UNINSTALL = '1'
           ./install.ps1
           if (Test-Path "$env:LOCALAPPDATA\keymesh\keymesh.exe") { throw 'keymesh.exe still there after uninstall' }
+
+  # Only when every platform built and attached its bundles. Until then the
+  # release stays a draft, and releases/latest still points at the previous
+  # one, so install.sh and install.ps1 never see a half-uploaded release.
+  publish:
+    name: Publish release
+    needs: [draft, build]
+    if: >-
+      !cancelled() &&
+      needs.draft.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft and mark it latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.draft.outputs.id }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" \
+            -F draft=false -f make_latest=true --jq .html_url
