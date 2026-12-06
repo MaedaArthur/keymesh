@@ -60,9 +60,12 @@ release stays a draft and users keep getting the previous one. Re-run the
 failed jobs if the failure was a flaky runner. If it needs a code fix, delete
 the draft and merge the fix, and the next release pull request ships it.
 
-GitHub doesn't run checks on pull requests that Actions opens, so the
-release pull request starts with none. To run CI and a test build on it,
-close it and reopen it.
+The release pull request shows no checks, and that's expected. GitHub
+doesn't run workflows for pull requests that Actions opens, so the checks
+the `main` ruleset requires never report on it. Merge it with the admin
+bypass. It only changes version strings and the changelog, and nothing is
+published until every platform has built. To
+run CI on it anyway, close it and reopen it.
 
 ## Adding a sound pack
 
