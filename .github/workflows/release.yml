@@ -1,0 +1,247 @@
+name: Release
+
+# Two modes:
+# - A pushed v* tag (v0.1.0) builds every bundle and attaches it to a DRAFT
+#   GitHub Release for that tag. Review the draft and publish it by hand.
+# - Pull requests that touch packaging, and manual runs, build the same
+#   bundles, upload them as workflow artifacts and smoke-test the installers.
+#   They never touch releases.
+#
+# Release assets have fixed names without the version (keymesh_linux_amd64.deb,
+# ...), so install.sh and install.ps1 can always fetch
+# https://github.com/MaedaArthur/keymesh/releases/latest/download/<name>.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - app/tauri.conf.json
+      - app/Info.plist
+      - app/icons/**
+      - app/build.rs
+      - .github/workflows/release.yml
+      - install.sh
+      - install.ps1
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  draft:
+    name: Draft release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the app version
+        run: |
+          version=$(jq -r .version app/tauri.conf.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in app/tauri.conf.json"
+            exit 1
+          fi
+      # One job creates the draft so the parallel builds below don't race to
+      # create one each. A re-run reuses the draft that's already there.
+      - name: Create the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find_draft() {
+            gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | \"\(.id) \(.draft)\"" | head -1
+          }
+          found=$(find_draft)
+          if [ -z "$found" ]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "keymesh $GITHUB_REF_NAME" --notes-file - <<'EOF'
+          ## Install
+
+          **macOS and Linux**
+
+          ```sh
+          curl -fsSL https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.sh | bash
+          ```
+
+          **Windows** (PowerShell)
+
+          ```powershell
+          irm https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.ps1 | iex
+          ```
+
+          Or download a file below: `keymesh_macos_universal.dmg` (macOS 13+, Apple silicon and Intel),
+          `.deb` (Debian, Ubuntu), `.rpm` (Fedora), `.AppImage` (other Linux), `keymesh_windows_x64-setup.exe` (Windows).
+          EOF
+            found=$(find_draft)
+          fi
+          read -r id draft <<<"$found"
+          if [ "$draft" != true ]; then
+            echo "::error::The release for $GITHUB_REF_NAME is already published; not touching it."
+            exit 1
+          fi
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: draft
+    # Runs when `draft` was skipped (pull requests, manual runs) too.
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (universal)
+            os: macos-latest
+            args: --target universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            assets: '[name]_macos_[arch][ext]'
+          # 22.04, not 24.04: the binary needs the glibc it was built with or
+          # newer, and 22.04's (2.35) also covers Debian 12 and Ubuntu 22.04.
+          - name: Linux (x86_64)
+            os: ubuntu-22.04
+            assets: '[name]_linux_[arch][ext]'
+          - name: Linux (arm64)
+            os: ubuntu-22.04-arm
+            assets: '[name]_linux_[arch][ext]'
+          - name: Windows (x64)
+            os: windows-latest
+            assets: '[name]_windows_[arch][setup][ext]'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.os }}
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file xdg-utils libasound2-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      # Optional. With these three secrets set, macOS builds are signed with
+      # that certificate (a free self-signed one is enough), so the Input
+      # Monitoring permission survives updates. Without them the app is
+      # ad-hoc signed (signingIdentity "-" in tauri.conf.json). The variables
+      # are only exported when set: Tauri treats an empty one as a real value.
+      - name: macOS signing certificate (if configured)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            {
+              echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+              echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+            } >>"$GITHUB_ENV"
+            echo "Signing with the configured certificate."
+          else
+            echo "No signing secrets; using an ad-hoc signature."
+          fi
+
+      # tauri-action installs the Tauri CLI itself (prebuilt, from npm) since
+      # the repo has no package.json.
+      - name: Build and attach to the draft release
+        if: env.RELEASE == 'true'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          args: ${{ matrix.args }}
+          releaseId: ${{ needs.draft.outputs.id }}
+          releaseAssetNamePattern: ${{ matrix.assets }}
+          uploadUpdaterJson: false
+
+      - name: Build only
+        if: env.RELEASE != 'true'
+        uses: tauri-apps/tauri-action@v1
+        with:
+          projectPath: app
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+          # Same names the release would get, so a PR shows them.
+          workflowArtifactNamePattern: ${{ matrix.assets }}
+
+      # --- installer smoke tests (pull requests and manual runs) ------------
+
+      - name: Test install.sh (macOS)
+        if: runner.os == 'macOS' && env.RELEASE != 'true'
+        run: |
+          bundle=target/universal-apple-darwin/release/bundle
+          codesign --verify --deep --strict --verbose=2 "$bundle/macos/keymesh.app"
+          for pkg in "$bundle/macos/keymesh.app.tar.gz" "$bundle"/dmg/*.dmg; do
+            KEYMESH_PACKAGE="$pkg" ./install.sh --yes --no-launch
+            test -d /Applications/keymesh.app
+            /usr/libexec/PlistBuddy -c 'Print :LSUIElement' /Applications/keymesh.app/Contents/Info.plist | grep -qx true
+            grep -qx 'start_at_login = true' ~/.config/keymesh/config.toml
+            ./install.sh --uninstall
+            test ! -e /Applications/keymesh.app
+          done
+
+      - name: Test install.sh (Linux host, .deb and AppImage)
+        if: runner.os == 'Linux' && env.RELEASE != 'true'
+        run: |
+          KEYMESH_PACKAGE=$(ls target/release/bundle/deb/*.deb) ./install.sh --yes --no-launch
+          dpkg -s keymesh | grep -q '^Status: install ok installed'
+          test -x /usr/bin/keymesh
+          grep -qx 'start_at_login = true' ~/.config/keymesh/config.toml
+          ./install.sh --uninstall
+          if dpkg -s keymesh >/dev/null 2>&1; then echo 'still installed'; exit 1; fi
+
+          KEYMESH_PACKAGE=$(ls target/release/bundle/appimage/*.AppImage) ./install.sh --yes --no-autostart --no-launch
+          test -x ~/.local/bin/keymesh
+          test -f ~/.local/share/applications/keymesh.desktop
+          ls ~/.local/share/icons/hicolor/*/apps/keymesh.png
+          grep -qx 'start_at_login = false' ~/.config/keymesh/config.toml
+          ./install.sh --uninstall
+          test ! -e ~/.local/bin/keymesh
+
+      # Clean systems prove the package dependencies are complete: apt and dnf
+      # must pull in everything keymesh links against.
+      - name: Test install.sh (clean Debian 12 and Fedora containers)
+        if: matrix.os == 'ubuntu-22.04' && env.RELEASE != 'true'
+        run: |
+          check='KEYMESH_PACKAGE=$PKG ./install.sh --yes --no-launch &&
+                 test -x /usr/bin/keymesh &&
+                 ! ldd /usr/bin/keymesh | grep "not found" &&
+                 ./install.sh --uninstall'
+          docker run --rm -v "$PWD:/w" -w /w -e PKG="$(ls target/release/bundle/deb/*.deb)" \
+            debian:12 bash -c "$check"
+          docker run --rm -v "$PWD:/w" -w /w -e PKG="$(ls target/release/bundle/rpm/*.rpm)" \
+            fedora:latest bash -c "$check"
+
+      - name: Test install.ps1 (Windows)
+        if: runner.os == 'Windows' && env.RELEASE != 'true'
+        shell: pwsh
+        run: |
+          $env:KEYMESH_PACKAGE = (Get-Item target/release/bundle/nsis/*-setup.exe).FullName
+          $env:KEYMESH_YES = '1'
+          $env:KEYMESH_NO_LAUNCH = '1'
+          ./install.ps1
+          if (-not (Test-Path "$env:LOCALAPPDATA\keymesh\keymesh.exe")) { throw 'keymesh.exe not installed' }
+          if ((Get-Content "$env:APPDATA\keymesh\config.toml") -notcontains 'start_at_login = true') { throw 'config not written' }
+          $env:KEYMESH_UNINSTALL = '1'
+          ./install.ps1
+          if (Test-Path "$env:LOCALAPPDATA\keymesh\keymesh.exe") { throw 'keymesh.exe still there after uninstall' }
