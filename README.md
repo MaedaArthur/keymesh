@@ -1,66 +1,292 @@
-# keymesh
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
+  <img alt="keymesh" src="docs/assets/logo-light.svg" width="300">
+</picture>
 
 **Make time at your computer feel calmer.**
 
-A computer can be more than a tool you push through. keymesh turns the hours
-you spend at it into a small ritual: a keyboard that sounds alive under your
-fingers, a soft background to settle into, and nothing extra to think about.
-Less noise in your head, more room to focus. Relaxing, satisfying, yours.
+keymesh plays mechanical keyboard sounds as you type, and mouse and trackpad
+clicks too if you want them. Each stroke changes with the key you hit, how
+long you paused and how fast you type, so no two sound quite the same. It
+lives in the menu bar or tray and stays out of the way.
 
-It starts with the keyboard: mechanical keyboard sounds that feel organic.
-Every keystroke — press and release — is shaped by which key you hit, how
-long you paused, and how fast you're typing, so no two strokes sound exactly
-alike.
+[![CI](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml)
+[![Release](https://github.com/MaedaArthur/keymesh/actions/workflows/release.yml/badge.svg)](https://github.com/MaedaArthur/keymesh/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Platforms: macOS | Linux | Windows](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-And it's meant to be made together. Every keyboard sounds a little
-different, and anyone can record theirs, tune a switch, or build a new sound
-and share it back, so the library grows with the people who use it. The best
-sounds in keymesh should one day come from its users.
+[Platforms](#platform-support) · [Install](#install) · [Using it](#using-it) · [Switches](#switches) · [FAQ](#faq) · [Build from source](#build-from-source) · [Contributing](#contributing)
 
-Mouse and trackpad clicks get the same treatment (turn on *Click sounds* in
-the menu). Where it's going: background sounds (rain, a café, a fireplace)
-and music you can change from the notch at the top of a MacBook screen,
-expanded into a small control strip.
+<!-- A short demo video (with sound) could go here later. GitHub plays an
+     .mp4 dropped into the README editor; a GIF can't carry audio. -->
 
-Design: [`docs/design/2026-11-29-keymesh-design.md`](docs/design/2026-11-29-keymesh-design.md).
-What comes next: [`docs/next-steps.md`](docs/next-steps.md).
+</div>
 
-## Status
+> [!NOTE]
+> **Status: 0.1.0, the first public release.** keymesh was built on macOS
+> and has been tried by hand there. The Linux and Windows versions build and
+> pass their tests in CI on every commit, but nobody has run them on a real
+> machine yet. If you do, please
+> [open an issue](https://github.com/MaedaArthur/keymesh/issues) and say
+> what worked and what didn't.
 
-v0.4 on macOS; Linux and Windows are new and not yet tried on real
-machines (see *Linux* and *Windows*). Menu bar app with 24 built-in switches grouped by how they sound —
-*Creamy*, *Thocky*, *Clacky*, *Clicky*, *Quiet* (`packs/catalog.toml`) —
-rather than by name.
-Your own packs go in `~/.config/keymesh/packs/<name>/`. Settings live in
-`~/.config/keymesh/config.toml`.
+## Platform support
 
-Near-simultaneous keys fuse, fast repeats of one key get lighter, levels are
-calibrated across keys, sounds sit left or right like the keys do, and every
-sound fades in and out. The menu shows the output's delay and warns about
-wireless headphones (~200 ms on Bluetooth, which no app can remove).
+| | Keyboard sounds | Mouse clicks | Trackpad clicks | Tried on a real machine |
+|---|---|---|---|---|
+| **macOS 13+** | ✅ | ✅ | ✅ | ✅ |
+| **Linux** (Wayland and X11) | 🧪 | 🧪 | 🧪 | not yet |
+| **Windows 10 and 11** (64-bit) | 🧪 | 🧪 | 🧪 plays the mouse sound | not yet |
 
-## Run it
+✅ works, tried on real hardware · 🧪 built and tested in CI, waiting for
+its first run on a real machine. On Windows a touchpad click plays the mouse
+sound for now, because Windows doesn't say which device clicked.
 
-Needs Rust (stable) on macOS 13+.
+## Why keymesh
+
+- Press and release are separate sounds. Space and Enter land a little
+  heavier, a pause makes the next key stronger, and fast bursts get lighter.
+- The 24 switches are grouped by how they sound, and their levels are
+  evened out across keys and packs.
+- keymesh has no network code and doesn't store what you type.
+- Anyone can record their own keyboard and add it to the library.
+
+## Install
+
+**macOS and Linux**
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.sh | bash
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.ps1 | iex
+```
+
+keymesh then starts in the background. Look for the keycap icon in the menu
+bar or tray. No terminal needs to stay open.
+
+### What the installer does
+
+- **macOS:** puts `keymesh.app` in `/Applications` (or `~/Applications`).
+- **Debian and Ubuntu:** installs a `.deb` with `apt`. **Fedora:** an `.rpm`
+  with `dnf`. **Other distros:** an AppImage in `~/.local/bin` plus a
+  launcher entry.
+- **Windows:** runs the per-user installer. There's no admin prompt.
+
+Then it asks `Start keymesh at login? [Y/n]` and launches keymesh. You can
+change that answer later with **Start at login** in the tray menu.
+
+Only two steps ever use `sudo`, both on Linux: installing the `.deb` or
+`.rpm` package, and adding you to the `input` group (see [Linux](#linux)).
+The installer asks before it changes your groups. macOS and Windows need no
+admin rights.
+
+To update, run the same command again.
+
+The script takes a few flags. Pass them after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.sh | bash -s -- --uninstall
+```
+
+| Flag | Environment variable | What it does |
+|---|---|---|
+| `--yes` | `KEYMESH_YES` | Answer yes to every question |
+| `--no-autostart` | `KEYMESH_NO_AUTOSTART` | Don't start keymesh at login |
+| `--version vX.Y.Z` | `KEYMESH_VERSION` | Install a specific release |
+| `--dry-run` | | Print what it would do and change nothing |
+| `--uninstall` | `KEYMESH_UNINSTALL` | Remove keymesh, keep your config |
+
+On Windows, set the environment variable before the command, for example
+`$env:KEYMESH_UNINSTALL=1; irm https://raw.githubusercontent.com/MaedaArthur/keymesh/main/install.ps1 | iex`.
+
+### macOS
+
+macOS 13 or later. The first time keymesh runs, macOS asks for **Input
+Monitoring**. Open System Settings › Privacy & Security › Input Monitoring
+and turn keymesh on. Every app that listens to the keyboard needs this.
+keymesh starts playing as soon as the permission is granted.
+
+Builds aren't signed with a paid Apple certificate. That doesn't matter for
+the `curl` install, because files downloaded that way aren't quarantined and
+Gatekeeper doesn't stop them. If you download the `.dmg` by hand and macOS
+refuses to open it, go to System Settings › Privacy & Security and click
+**Open Anyway**.
+
+### Linux
+
+keymesh reads keyboards and mice straight from `/dev/input`, so it works on
+both Wayland and X11. Reading those devices requires your user to be in the
+`input` group. The installer offers to set this up. If you skipped that, or
+keymesh opened this page because it can't hear your keyboard, run:
+
+```sh
+sudo usermod -aG input $USER
+```
+
+Then log out and back in (or reboot). `groups` should now list `input`.
+Restart keymesh after that.
+
+On GNOME the tray icon needs the
+[AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
+extension. KDE, Cinnamon, XFCE and most other desktops show it without one.
+
+If there's still no sound, quit keymesh, start it from a terminal with
+`RUST_LOG=info` set, and look at the `audio:` lines (the output device it
+picked) and the `capture:` lines (the devices it can read).
+
+### Windows
+
+Windows 10 or 11, 64-bit. There's no permission to grant.
+
+The icon sits in the notification area by the clock and may be hidden under
+the **^** arrow. Typing inside an app that runs as administrator stays
+silent: Windows doesn't pass those keys to apps that aren't admin
+themselves.
+
+If you download the setup `.exe` by hand, SmartScreen may say *Windows
+protected your PC*. Click **More info › Run anyway**.
+
+### Manual downloads
+
+Every release on the [Releases page](https://github.com/MaedaArthur/keymesh/releases)
+has a `.dmg` for macOS, a `.deb`, `.rpm` and `.AppImage` for Linux, and a
+setup `.exe` for Windows. To build keymesh yourself, see
+[Build from source](#build-from-source).
+
+## Using it
+
+Click the keycap icon to open the menu:
+
+- **Sound on** turns everything on or off.
+- **Click sounds** adds mouse and trackpad clicks (off by default) and picks
+  a sound for each.
+- **Volume** and **Switch** take effect at once.
+- **Start at login** sets whether keymesh opens when you log in.
+- **Open config file** and **Reload config** are for fine tuning.
+
+The menu also shows the output's delay and warns you when it's high, which
+usually means Bluetooth headphones (see the [FAQ](#faq)).
+
+Settings live in `~/.config/keymesh/config.toml` on macOS and Linux, and in
+`%APPDATA%\keymesh\config.toml` on Windows. The file is created with
+defaults on first run. The top of it looks like this:
+
+```toml
+enabled = true
+volume = 0.75
+pack = "cream"          # a folder name from packs/, or one of your own
+
+[pointer]
+enabled = false         # mouse and trackpad clicks
+mouse = "pointer/mouse"
+trackpad = "pointer/trackpad-air"
+```
+
+Below that, `[variation]` holds the typing rules (space boost, pause boost,
+burst softening, drift, tremor, release, fusion, same-key repeats) and
+`[tone]` holds how they map to sound (intensity, fusion and repeat levels,
+stereo width). Edit, then pick **Reload config**. Run keymesh with
+`RUST_LOG=keymesh=debug` to print each stroke's intensity.
+
+Your own packs go in `~/.config/keymesh/packs/<name>/` (on Windows,
+`%APPDATA%\keymesh\packs\<name>\`) and show up under *Your packs*.
+
+## Switches
+
+The menu sorts the 24 built-in switches by how they sound:
+
+| Category | Sounds like | Switches |
+|---|---|---|
+| Creamy | Smooth, soft and easy on the ears | Cream, Feather, MX Red, Holy Panda, Black Ink |
+| Thocky | Deep, round and muted | Topre, Tealios, Red Ink, MX Brown PBT |
+| Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, Crisp, MX Brown, MX Brown ABS, Vintage 1986 |
+| Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring, Typewriter |
+| Quiet | Soft and low, like a laptop | Mac Keyboard, MacBook Pro, Office Keyboard |
+
+Every pack is brought to the same loudness when it loads. A few are then
+set a little louder or quieter on purpose (`level_db` in their
+`pack.toml`).
+
+Where the sounds come from:
+
+- [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT).
+- The Cherry MX packs of [Mechvibes](https://github.com/hainguyents13/mechvibes)
+  by Hải Nguyễn (MIT; the author confirmed this covers the recordings in
+  [#120](https://github.com/hainguyents13/mechvibes/issues/120)).
+- CC0 recordings on Freesound, cut with `keymesh-pack slice`: Mac Keyboard,
+  MacBook Pro, Typewriter, Vintage 1986 and Office Keyboard.
+- Feather is MX Red softened with `keymesh-pack soften`. Crisp is MX Black
+  voiced halfway toward a typing video with `keymesh-pack match-voice` (the
+  video was measured, never copied), then shortened with
+  `keymesh-pack tighten`.
+
+Each folder in [`packs/`](packs/) carries its own `LICENSE`.
+
+## FAQ
+
+<details>
+<summary><b>Does keymesh record what I type?</b></summary>
+
+No. It has to see each key press to play a sound for it, and that's all it
+does with it. Nothing is written to disk and keymesh has no network code.
+The one exception is debug logging, which is off unless you start keymesh
+with `RUST_LOG=debug` and prints key codes to your own terminal.
+</details>
+
+<details>
+<summary><b>Why is there a delay on my headphones?</b></summary>
+
+Bluetooth audio adds about 200 ms on its own, and no app can remove it. The
+menu warns you when the delay is high. Speakers and wired headphones are
+instant.
+</details>
+
+<details>
+<summary><b>Why does it need Input Monitoring, or the <code>input</code> group?</b></summary>
+
+To hear key presses while another app has focus. On macOS that's what
+Input Monitoring allows. On Linux, keymesh reads `/dev/input`, which only
+the `input` group can open. This is also why it works on Wayland, where apps
+can't watch the keyboard any other way. Windows has no such switch.
+</details>
+
+<details>
+<summary><b>Can I use my own sounds?</b></summary>
+
+Yes. Record your keyboard with `keymesh-record` (see
+[below](#record-your-own-keyboard)), or convert a Mechvibes pack with
+`keymesh-pack import-mechvibes`. Put the result in
+`~/.config/keymesh/packs/<name>/` and it shows up under *Your packs*.
+</details>
+
+<details>
+<summary><b>What's next?</b></summary>
+
+Background sounds (rain, a café, a fireplace), and on a MacBook, music and
+sound controls in a small strip that opens from the notch. See
+[docs/next-steps.md](docs/next-steps.md).
+</details>
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable).
+
+```sh
+git clone https://github.com/MaedaArthur/keymesh && cd keymesh
 cargo run --release -p keymesh
 ```
 
-A keycap icon appears in the menu bar. The first time, macOS asks for
-**Input Monitoring** — when launched from a terminal, the permission goes to
-the terminal app. Once granted, keymesh starts listening on its own.
+On macOS, when you start it from a terminal, the Input Monitoring permission
+goes to the terminal app, not to keymesh.
 
-From the menu: sound on/off, click sounds for the mouse and trackpad, volume,
-switch, open/reload the config, quit.
-
-## Linux
-
-New, not yet tried on a real Linux desktop: please report what works.
-Works under Wayland and X11: keymesh reads the input devices directly
-(`/dev/input`), which needs your user in the `input` group.
-
-**1. Build dependencies**
+On Linux, install the build dependencies first:
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS
@@ -74,96 +300,37 @@ sudo pacman -S --needed base-devel alsa-lib webkit2gtk-4.1 gtk3 \
   libayatana-appindicator librsvg xdotool openssl
 ```
 
-And Rust: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+On Windows, the Rust installer offers the Visual Studio Build Tools with
+*Desktop development with C++*. Accept it.
 
-**2. Keyboard access**
-
-```sh
-sudo usermod -aG input $USER
-```
-
-Then log out and back in (or reboot). `groups` should now list `input`.
-
-**3. Run**
+## Record your own keyboard
 
 ```sh
-git clone https://github.com/MaedaArthur/keymesh && cd keymesh
-RUST_LOG=info cargo run --release -p keymesh
+cargo run --release -p keymesh-record -- my-board
 ```
 
-The log lists the devices it found (`capture: Keyboard …`, `capture:
-Pointer(Trackpad) …`). A keycap icon appears in the tray. On GNOME the tray
-needs the *AppIndicator and KStatusNotifierItem Support* extension; KDE,
-Cinnamon, XFCE and others show it as is.
+Put the mic near the keyboard. It measures the room, then asks for some
+letters, Space, Enter, Backspace and Shift, one at a time. It cuts out each
+press and release, drops silent, distorted or doubled hits, keeps the most
+consistent takes, and writes `~/.config/keymesh/packs/my-board`. On macOS
+the terminal you run it from needs Input Monitoring and Microphone access.
 
-**What to check**
-
-1. Typing makes sound, with no noticeable lag (on speakers or wired
-   headphones).
-2. Shift, Ctrl, Alt and Super play a press when going down and a release
-   when coming up.
-3. Holding a key plays one press, not a stream of them.
-4. *Click sounds ▸ On*, then a mouse click and a touchpad click each play
-   their own sound (the touchpad's is a soft pop). Tapping the touchpad
-   doesn't click: only a real press of it does.
-5. Unplugging and replugging a USB keyboard keeps working within ~2 s.
-6. Switching *Switch ▸* packs and *Volume* takes effect at once.
-
-If there is no sound at all, check the log for `audio:` lines (the output
-device it picked) and `capture:` lines (the devices it can read).
-
-## Windows
-
-New, not yet tried on a real Windows PC: please report what works.
-Windows 10 or 11, 64-bit. No permission to grant.
-
-**Easiest: the ready-made `.exe`.** Open the latest green run under
-[Actions › CI](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml)
-(signed in to GitHub), download **keymesh-windows-x86_64**, unzip, and run
-`keymesh.exe`. It isn't code-signed, so Windows may say *Windows protected
-your PC*: click **More info › Run anyway**. A console window opens next to
-it with the log; leave it open while testing (closing it quits keymesh).
-
-**Or build it:** install [Rust](https://rustup.rs) (it offers the Visual
-Studio Build Tools with *Desktop development with C++*; accept), then:
-
-```powershell
-git clone https://github.com/MaedaArthur/keymesh; cd keymesh
-$env:RUST_LOG="info"; cargo run --release -p keymesh
-```
-
-A keycap icon appears in the notification area by the clock (it may hide
-under the ^ arrow). Settings live in `%APPDATA%\keymesh\config.toml`.
-
-**What to check**
-
-1. Typing makes sound, with no noticeable lag (on speakers or wired
-   headphones).
-2. Shift, Ctrl, Alt (and AltGr) and the Windows key play a press going down
-   and a release coming up.
-3. Holding a key plays one press, not a stream of them.
-4. *Click sounds ▸ On*, then mouse clicks make sound. A touchpad plays the
-   mouse's sound for now (Windows doesn't say which device clicked).
-5. Typing inside an app run as administrator stays silent: a Windows limit
-   for apps that aren't admin themselves.
-6. Switching *Switch ▸* packs and *Volume* takes effect at once.
-
-If there is no sound at all, the console shows `audio:` lines (the output
-device it picked) and any warnings.
+To add your sound to keymesh for everyone, see
+[Adding a sound pack](CONTRIBUTING.md#adding-a-sound-pack).
 
 ## Listen without typing
 
-The lab renders typing sequences to WAV, each one twice: with the variation
-model and without it (`-flat`), for A/B listening.
+The lab renders typing to WAV files, each one twice: with the variation
+model and without it (`-flat`), so you can compare.
 
 ```sh
 cargo run -p keymesh-lab            # writes lab-out/*.wav
-afplay lab-out/sentence.wav
+afplay lab-out/sentence.wav         # macOS; use any player elsewhere
 afplay lab-out/sentence-flat.wav
 ```
 
 Output is stereo. Scenarios (`--scenario <name>`): `sentence`, `burst`,
-`pauses`, `held`, `rollover` (keys overlapping), `chord` (3–5 keys within
+`pauses`, `held`, `rollover` (keys overlapping), `chord` (3 to 5 keys within
 20 ms), `repeat` (one key, two fingers). To render your own timing, pass
 `--timings file.csv` with lines of `class,id,press_ms,release_ms` (`id` is a
 macOS key code).
@@ -173,26 +340,6 @@ cargo run -p keymesh-lab -- --config ~/.config/keymesh/config.toml  # hear your 
 cargo run -p keymesh-lab -- --pack packs/cream --analyze            # level calibration
 ```
 
-## Record your own keyboard
-
-```sh
-cargo run --release -p keymesh-record -- my-board
-```
-
-Put the mic near the keyboard. It measures the room, then asks for some
-letters, Space, Enter, Backspace and Shift, one at a time. It cuts each press
-and release, drops silent, distorted or double hits, keeps the most
-consistent takes and writes `~/.config/keymesh/packs/my-board`. Needs Input
-Monitoring and Microphone for the terminal you run it from.
-
-## Tuning
-
-Every rule (space boost, pause boost, burst softening, drift, tremor, release,
-fusion, same-key repeats) and the sound mapping (intensity, fusion/repeat
-levels, stereo width) are in `config.toml`. Edit, then pick
-**Reload config**. Run with `RUST_LOG=keymesh=debug` to print each stroke's
-intensity.
-
 ## Layout
 
 | Path | What |
@@ -200,60 +347,27 @@ intensity.
 | `crates/variation` | The model: key events → strokes. Pure logic. |
 | `crates/sound` | Packs, intensity → voice mapping, mixer. |
 | `crates/engine` | Realtime audio output (cpal). |
-| `crates/capture` | Global key listening (macOS event tap). |
-| `crates/lab` | WAV renderer for listening tests. |
-| `crates/record` | Records your keyboard into a pack. |
-| `app` | Tauri 2 menu bar app. |
-| `packs/` | Built-in switches (each with its LICENSE) and `catalog.toml`, which sorts them into categories by sound. |
-| `tools/` | Pack importers. |
+| `crates/capture` | Global keyboard and mouse listening: event tap on macOS, evdev on Linux, low-level hooks on Windows. |
+| `crates/lab` | `keymesh-lab`: renders typing to WAV for listening tests. |
+| `crates/record` | `keymesh-record`: records your keyboard into a pack. |
+| `crates/packtool` | `keymesh-pack`: imports, slices, softens, tightens, voices and measures packs. |
+| `app` | The Tauri 2 menu bar and tray app. |
+| `packs/` | Built-in switches (each with its `LICENSE`), the click sounds in `pointer/`, and `catalog.toml`, which sorts switches into categories. |
 
-## Switches
+| Docs | |
+|---|---|
+| Design and history | [docs/design/2026-11-29-keymesh-design.md](docs/design/2026-11-29-keymesh-design.md) |
+| What comes next | [docs/next-steps.md](docs/next-steps.md) |
+| How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-The menu sorts switches by how they sound, not by name:
+## Contributing
 
-| Category | Sounds like | Switches |
-|---|---|---|
-| Creamy | Smooth, soft and easy on the ears | Cream, Feather, MX Red, Holy Panda, Black Ink |
-| Thocky | Deep, round and muted | Topre, Tealios, Red Ink, MX Brown PBT |
-| Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, Crisp, MX Brown, MX Brown ABS, Vintage 1986 |
-| Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring, Typewriter |
-| Quiet | Soft and low, like a laptop | Mac Keyboard, MacBook Pro, Office Keyboard |
-
-Every pack is brought to the same loudness on load; clicky switches and the
-Model M sit a little louder on purpose (`level_db` in their `pack.toml`).
-
-Sources: [kbsim](https://github.com/tplai/kbsim) by Thomas Lai (MIT), and the
-Cherry MX packs of [Mechvibes](https://github.com/hainguyents13/mechvibes) by
-Hải Nguyễn (MIT; the author confirmed it covers the recordings in
-[#120](https://github.com/hainguyents13/mechvibes/issues/120)). Each pack
-folder carries its license. Mac Keyboard, MacBook Pro, Typewriter, Vintage
-1986 and Office Keyboard are cut from CC0 recordings on Freesound with
-`keymesh-pack slice`; Feather is MX Red softened with `keymesh-pack soften`;
-Crisp is MX Black voiced halfway toward a typing video (measured, never
-copied) with `keymesh-pack match-voice`, then shortened with
-`keymesh-pack tighten`.
-
-## Share a sound
-
-keymesh is collaborative by design: the switch library is meant to grow from
-what people record and build. To add one:
-
-1. **Record it** with `keymesh-record` (above), or bring a pack you made: a
-   folder with `pack.toml` and its WAVs. `keymesh-pack import-mechvibes`
-   converts a Mechvibes pack.
-2. **Check it** sounds clean: `keymesh-pack describe <pack>` (brightness,
-   weight, decay) and `keymesh-pack tail` on a lab render (no glassy ring, no
-   clipping). Listen to it in the lab against a switch you know.
-3. **License it** so others can use it: add a `LICENSE` to the folder. Your
-   own recording can be MIT or CC0; anything else needs a license that allows
-   redistribution (CC0, CC-BY, MIT). No ripped or "no license" audio.
-4. **Open a pull request** adding `packs/<id>/` and placing it in one
-   category of `packs/catalog.toml` — by how it sounds. The tests check every
-   pack loads and sits in exactly one category.
-
-Keep the menu calm: a new sound should be clearly different from the ones in
-its category, or better than the one it replaces.
+keymesh is meant to grow with the people who use it, and the best sounds in
+it should one day come from them. Bug reports, test runs on Linux and
+Windows, new sound packs and code are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
+covers building, testing, the pull request flow and how to add a sound.
 
 ## License
 
-[MIT](LICENSE). Sound recordings: see *Switches* above.
+[MIT](LICENSE). The sound recordings carry their own licenses, listed in
+each `packs/` folder and summed up under [Switches](#switches).
