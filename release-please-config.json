@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "bump-minor-pre-major": false,
+  "bump-patch-for-minor-pre-major": false,
+  "draft": true,
+  "force-tag-creation": true,
+  "packages": {
+    ".": {
+      "package-name": "keymesh",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        { "type": "json", "path": "app/tauri.conf.json", "jsonpath": "$.version" },
+        { "type": "toml", "path": "app/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "app/Cargo.toml", "jsonpath": "$.*[?(@.path)].version" },
+        { "type": "toml", "path": "crates/*/Cargo.toml", "glob": true, "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "crates/*/Cargo.toml", "glob": true, "jsonpath": "$.*[?(@.path)].version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+      ]
+    }
+  }
+}
