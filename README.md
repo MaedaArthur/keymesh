@@ -192,8 +192,8 @@ trackpad = "pointer/trackpad-air"
 ```
 
 Below that, `[variation]` holds the typing rules (space boost, pause boost,
-burst softening, drift, tremor, release, fusion, same-key repeats) and
-`[tone]` holds how they map to sound (intensity, fusion and repeat levels,
+burst softening, drift, tremor, release, same-key repeats) and
+`[tone]` holds how they map to sound (intensity and repeat levels,
 stereo width). Edit, then pick **Reload config**. Run keymesh with
 `RUST_LOG=keymesh=debug` to print each stroke's intensity.
 

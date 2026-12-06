@@ -115,11 +115,24 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
     (config, warnings)
 }
 
+/// Settings keymesh used to write and no longer reads. Files written by an
+/// older version still have them, so they're skipped without a warning.
+const RETIRED: &[&str] = &[
+    // Fusion of near-simultaneous strokes: without the shared body it only
+    // muted the second key of a chord (space with a letter).
+    "variation.fusion_full_ms",
+    "variation.fusion_none_ms",
+    "tone.fusion_click_db",
+];
+
 /// Copies values from `user` into `base` where the key exists and the type
 /// matches (integers accepted for floats); reports everything else.
 fn merge(base: &mut Table, user: &Table, section: &str, text: &str, warnings: &mut Vec<String>) {
     for (key, value) in user {
         let name = if section.is_empty() { key.clone() } else { format!("{section}.{key}") };
+        if RETIRED.contains(&name.as_str()) {
+            continue;
+        }
         let at = locate(text, section, key);
         match (base.get_mut(key), value) {
             (None, _) => warnings.push(format!("{at}: unknown setting `{name}`")),
@@ -191,6 +204,14 @@ mod tests {
         let (config, w) = parse("volume = = 3");
         assert_eq!(config, Config::default());
         assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn retired_settings_are_ignored_quietly() {
+        let text = "[variation]\nfusion_full_ms = 10.0\nfusion_none_ms = 30.0\n[tone]\nfusion_click_db = -18.0\n";
+        let (config, warnings) = parse(text);
+        assert_eq!(config, Config::default());
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     #[test]

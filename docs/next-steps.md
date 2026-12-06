@@ -261,7 +261,7 @@ decision: deciding is step 1 above.
 
 Separate press and release sounds for letters, space and big keys; per-key
 character and humanised variation; harder when fast, softer when slow (and
-more: pauses, fusion, repeats); stereo by key; volume apart from the system;
+more: pauses, repeats); stereo by key; volume apart from the system;
 mouse sounds; trackpad sounds (neither app has them on Linux); own sounds
 from a folder; Mechvibes pack import; up to 32 voices without clicks; steady
 timing; holding a key stays quiet (auto-repeat never sounds); Linux on
