@@ -1,6 +1,10 @@
 //! keymesh: menu bar app. Wires capture → variation → sound → engine and
 //! keeps the tray menu in sync with the config.
 
+// No console window on Windows. Logs then go nowhere: env_logger ignores
+// write errors and std treats the missing stderr as a sink.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod config;
 mod packs;
 
@@ -18,6 +22,7 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use crate::config::Config;
 
@@ -125,10 +130,12 @@ fn main() {
     };
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             app.manage(state);
+            apply_login_item(app.handle());
 
             let menu = build_menu(app.handle())?;
             TrayIconBuilder::with_id(TRAY)
@@ -328,6 +335,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let switch = Submenu::with_items(app, "Switch", true, &refs(&categories))?;
 
     let title = disabled(app, "keymesh")?;
+    let login = CheckMenuItem::with_id(app, "login", "Start at login", true, config.start_at_login, None::<&str>)?;
     let open = MenuItem::with_id(app, "open-config", "Open config file", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Reload config", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit keymesh", true, None::<&str>)?;
@@ -335,7 +343,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let (s1, s2, s3) = (sep()?, sep()?, sep()?);
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&title];
     items.extend(notices.iter().map(|n| n as &dyn IsMenuItem<Wry>));
-    items.extend([&s1 as &dyn IsMenuItem<Wry>, &sound, &clicks, &volume, &switch, &s2, &open, &reload, &s3, &quit]);
+    items.extend([&s1 as &dyn IsMenuItem<Wry>, &sound, &clicks, &volume, &switch, &s2, &login, &open, &reload, &s3, &quit]);
     Menu::with_items(app, &items)
 }
 
@@ -394,10 +402,24 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             switch_clicks(&state);
             persist(&state);
         }
+        "login" => {
+            // The config follows the OS: if that fails, the item stays as it was.
+            let on = !state.config.lock().unwrap().start_at_login;
+            match sync_login_item(app, on) {
+                Ok(()) => {
+                    state.config.lock().unwrap().start_at_login = on;
+                    persist(&state);
+                }
+                Err(e) => log::warn!("start at login: {e}"),
+            }
+        }
         "open-config" => {
             open(&config::path().to_string_lossy(), true);
         }
-        "reload" => reload(&state),
+        "reload" => {
+            reload(&state);
+            apply_login_item(app);
+        }
         "permission" => {
             keymesh_capture::request_permission();
             if let Some(url) = keymesh_capture::permission_settings_url() {
@@ -502,6 +524,34 @@ fn reload(state: &AppState) {
         switch_pack(state, &config.pack);
     }
     log::info!("config reloaded");
+}
+
+/// Makes the OS match `start_at_login` (at launch and after a reload): the
+/// installer may have written the line before keymesh ever ran.
+fn apply_login_item(app: &AppHandle) {
+    let on = app.state::<AppState>().config.lock().unwrap().start_at_login;
+    if let Err(e) = sync_login_item(app, on) {
+        log::warn!("start at login: {e}");
+    }
+}
+
+/// Adds or removes keymesh's login item: a LaunchAgent plist on macOS, an
+/// XDG autostart entry on Linux, a `Run` registry value on Windows. Outside
+/// macOS an existing entry is rewritten too, so it follows an AppImage or
+/// .exe that was moved; on macOS a Login Item the user already approved is
+/// left alone.
+fn sync_login_item(app: &AppHandle, on: bool) -> Result<(), String> {
+    let autostart = app.autolaunch();
+    let enabled = autostart.is_enabled().map_err(|e| e.to_string())?;
+    if on && (!enabled || !cfg!(target_os = "macos")) {
+        autostart.enable().map_err(|e| e.to_string())?;
+    } else if !on && enabled {
+        autostart.disable().map_err(|e| e.to_string())?;
+    }
+    if on != enabled {
+        log::info!("start at login: {}", if on { "on" } else { "off" });
+    }
+    Ok(())
 }
 
 /// Writes menu changes back to the file — unless it has problems, so we never
