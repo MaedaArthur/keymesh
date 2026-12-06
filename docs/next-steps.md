@@ -74,20 +74,22 @@ raised ~30 dB make the mp3 artifacts audible ("grainy").
 - Re-slice with the same options (in each pack's history), compare `tail`
   and `describe` numbers, replace the packs.
 
-### 4. A real app and Homebrew — so friends can install it
+### 4. A real app and one-line installers — so friends can install it
 
 Today it runs from a terminal and the keyboard permission goes to the
 terminal app.
 
-- Build a `.app` bundle with Tauri (`identifier` is already
-  `dev.keymesh.app`): own icon, `LSUIElement` (menu bar only), Input
-  Monitoring requested under the keymesh name.
-- Start at login (a LaunchAgent or `SMAppService`), as a menu option.
-- Homebrew: an own tap (`MaedaArthur/homebrew-keymesh`) with a formula that
-  builds from source and installs the `.app`; a source build gets no
-  Gatekeeper quarantine, so no Apple signing for v1.
-- Done when a friend runs `brew install --HEAD maedaarthur/keymesh/keymesh`,
-  opens keymesh from Applications, grants the permission once, and types.
+- Bundles built by `.github/workflows/release.yml` on a `v*` tag, attached
+  to a draft GitHub Release: a universal `.app` (ad-hoc signed,
+  `LSUIElement`, identifier `dev.keymesh.keymesh`), `.deb`, `.rpm`,
+  AppImage, and a per-user NSIS setup for Windows.
+- `install.sh` (macOS, Linux) and `install.ps1` (Windows) fetch the right
+  file from `releases/latest/download/`, install it, write
+  `start_at_login` to the config and start keymesh. `curl` and
+  `Invoke-WebRequest` set no quarantine, so no paid signing for v1.
+- Start at login, as a menu option (the app reads `start_at_login`).
+- Done when a friend pastes the one-liner, grants the permission once, and
+  types.
 
 ### 5. Background sound (ambience)
 
