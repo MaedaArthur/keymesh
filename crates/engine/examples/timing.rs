@@ -22,7 +22,7 @@ fn main() {
     println!("output: {:?}", engine.status());
     thread::sleep(Duration::from_millis(300));
 
-    let stroke = Stroke { kind: StrokeKind::Press, intensity: 1.0, pitch: 1.0, fusion: 0.0, partial: 0.0 };
+    let stroke = Stroke { kind: StrokeKind::Press, intensity: 1.0, pitch: 1.0, partial: 0.0 };
     let mut seed = 0x9e37_79b9u32;
     for _ in 0..200 {
         engine.play(pack.voice(Key::new(0, KeyClass::Generic), &stroke));

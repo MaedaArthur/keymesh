@@ -365,6 +365,14 @@ a 15 ms fade at the end (recordings are cut while ringing), stereo by key
 position. Measured against v0.1 on isolated taps: brightness 0.178 vs 0.181
 (Cream), level within 0.6 dB, tail peakiness 32–39 dB vs 30–38 dB.
 
+**Fusion removed later.** Keeping fusion as "level only" was a mistake: its
+−18 dB was meant to move a chord's second click into the shared body, and
+with the body gone it only muted that click. Space pressed with a letter
+(both within 10 ms) came out 19 dB under a space on its own and vanished
+into the letter. Keys pressed together now each play their full stroke, as
+the mixer already allowed. The old `fusion_*` settings are ignored without
+a warning when an older config still has them.
+
 **Latency.** Measured per output: Bluetooth headphones (WH-1000XM4) declare
 ~215 ms, built-in speakers ~27 ms — the wireless link dominates and no
 software fixes it. On our side, key event → sound peak went from 8–15 ms

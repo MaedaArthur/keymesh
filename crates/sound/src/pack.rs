@@ -105,8 +105,6 @@ pub struct ToneConfig {
     /// Overall level.
     pub output_db: f32,
 
-    /// Level of a fully fused stroke (landed with the previous one).
-    pub fusion_click_db: f32,
     /// Level of a fully partial (fast same-key) stroke.
     pub partial_click_db: f32,
 
@@ -127,7 +125,6 @@ impl Default for ToneConfig {
             release_nominal: 0.6,
             output_db: 0.0,
 
-            fusion_click_db: -18.0,
             partial_click_db: -3.0,
 
             stereo_db: 2.0,
@@ -432,13 +429,7 @@ impl SoundSource for SamplePack {
 
         let pan = (key.x as f32 / 100.0).clamp(-1.0, 1.0);
         let partial = stroke.partial.clamp(0.0, 1.0);
-        let fusion = stroke.fusion.clamp(0.0, 1.0);
-        let gain_db = tone.volume_db * n
-            + tone.output_db
-            + offset_db
-            + derived_db
-            + tone.fusion_click_db * fusion
-            + tone.partial_click_db * partial;
+        let gain_db = tone.volume_db * n + tone.output_db + offset_db + derived_db + tone.partial_click_db * partial;
         let offset_ms = if single && self.round_robin { self.rng.random_range(0.0..SINGLE_TAKE_OFFSET_MS) } else { 0.0 };
 
         VoiceSpec {
@@ -644,7 +635,7 @@ mod tests {
     const RATE: u32 = 44_100;
 
     fn stroke(kind: StrokeKind, intensity: f32) -> Stroke {
-        Stroke { kind, intensity, pitch: 1.0, fusion: 0.0, partial: 0.0 }
+        Stroke { kind, intensity, pitch: 1.0, partial: 0.0 }
     }
 
     /// `lead` samples of soft rising noise, then a decaying noise burst,
@@ -829,11 +820,23 @@ mod tests {
     }
 
     #[test]
-    fn fused_strokes_are_much_quieter() {
-        let mut pack = pack_with(BASIC, ToneConfig::default());
-        let alone = pack.voice(LETTER, &stroke(StrokeKind::Press, 1.0));
-        let fused = pack.voice(LETTER, &Stroke { fusion: 1.0, ..stroke(StrokeKind::Press, 1.0) });
-        assert!(20.0 * (fused.gain / alone.gain).log10() <= -17.0);
+    fn keys_pressed_together_both_sound() {
+        use keymesh_variation::{KeyEvent, Variation, VariationConfig};
+        use std::time::Duration;
+        // No randomness, so only the gap to the letter can change the space.
+        let cfg = VariationConfig { tremor: 0.0, drift_range: 0.0, ..Default::default() };
+        let space_after = |gap_ms: u64| {
+            let mut v = Variation::new(cfg.clone(), 0);
+            let mut pack = pack_with(BASIC, ToneConfig::default());
+            v.on_event(KeyEvent::Pressed { key: LETTER, at: Duration::from_secs(1) });
+            let at = Duration::from_secs(1) + Duration::from_millis(gap_ms);
+            let s = v.on_event(KeyEvent::Pressed { key: SPACE, at }).unwrap();
+            pack.voice(SPACE, &s).gain
+        };
+        let together = space_after(5);
+        let apart = space_after(300);
+        let db = 20.0 * (together / apart).log10();
+        assert!(db > -3.0, "space with a letter is {db:.1} dB under one on its own");
     }
 
     #[test]
