@@ -2038,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "env_logger",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-capture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -2071,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "keymesh-sound",
@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-lab"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2097,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-packtool"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-record"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-sound"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hound",
  "keymesh-variation",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "keymesh-variation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rand",
  "rand_distr",
