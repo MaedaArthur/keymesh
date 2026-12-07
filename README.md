@@ -11,7 +11,8 @@
 keymesh plays mechanical keyboard sounds as you type, and mouse and trackpad
 clicks too if you want them. Each stroke changes with the key you hit, how
 long you paused and how fast you type, so no two sound quite the same. It
-lives in the menu bar or tray and stays out of the way.
+lives in the menu bar or tray and stays out of the way. keymesh is the easiest
+way to larp mechanical keyboards.
 
 [![CI](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MaedaArthur/keymesh/actions/workflows/ci.yml)
 [![Release](https://github.com/MaedaArthur/keymesh/actions/workflows/release.yml/badge.svg)](https://github.com/MaedaArthur/keymesh/actions/workflows/release.yml)
@@ -38,7 +39,7 @@ lives in the menu bar or tray and stays out of the way.
 | | Keyboard sounds | Mouse clicks | Trackpad clicks | Tried on a real machine |
 |---|---|---|---|---|
 | **macOS 13+** | ✅ | ✅ | ✅ | ✅ |
-| **Linux** (Wayland and X11) | 🧪 | 🧪 | 🧪 | not yet |
+| **Linux** (Wayland and X11) | ✅ | ✅ | ✅ | ✅ |
 | **Windows 10 and 11** (64-bit) | 🧪 | 🧪 | 🧪 plays the mouse sound | not yet |
 
 ✅ works, tried on real hardware · 🧪 built and tested in CI, waiting for
