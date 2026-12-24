@@ -50,7 +50,7 @@ sound for now, because Windows doesn't say which device clicked.
 
 - Press and release are separate sounds. Space and Enter land a little
   heavier, a pause makes the next key stronger, and fast bursts get lighter.
-- The 24 switches are grouped by how they sound, and their levels are
+- The switches are grouped by how they sound, and their levels are
   evened out across keys and packs.
 - keymesh has no network code and doesn't store what you type.
 - Anyone can record their own keyboard and add it to the library.
@@ -203,11 +203,11 @@ Your own packs go in `~/.config/keymesh/packs/<name>/` (on Windows,
 
 ## Switches
 
-The menu sorts the 24 built-in switches by how they sound:
+The menu sorts the built-in switches by how they sound:
 
 | Category | Sounds like | Switches |
 |---|---|---|
-| Creamy | Smooth, soft and easy on the ears | Cream, Feather, MX Red, Holy Panda, Black Ink |
+| Creamy | Smooth, soft and easy on the ears | Cream, Feather, Marshmallow, MX Red, Holy Panda, Black Ink |
 | Thocky | Deep, round and muted | Topre, Tealios, Red Ink, MX Brown PBT |
 | Clacky | Bright and sharp, plastic on plastic | Alpaca, MX Black, Crisp, MX Brown, MX Brown ABS, Vintage 1986 |
 | Clicky | A crisp click on every key | MX Blue, MX Blue ABS, Box Navy, Alps Blue, Buckling Spring, Typewriter |
@@ -228,7 +228,9 @@ Where the sounds come from:
 - Feather is MX Red softened with `keymesh-pack soften`. Crisp is MX Black
   voiced halfway toward a typing video with `keymesh-pack match-voice` (the
   video was measured, never copied), then shortened with
-  `keymesh-pack tighten`.
+  `keymesh-pack tighten`. Marshmallow is MX Red reshaped band by band toward
+  the typing in another video (measured, never copied), with takes for each
+  key shape found there.
 
 Each folder in [`packs/`](packs/) carries its own `LICENSE`.
 
