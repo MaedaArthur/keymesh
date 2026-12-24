@@ -228,8 +228,9 @@ Where the sounds come from:
 - Feather is MX Red softened with `keymesh-pack soften`. Crisp is MX Black
   voiced halfway toward a typing video with `keymesh-pack match-voice` (the
   video was measured, never copied), then shortened with
-  `keymesh-pack tighten`. Marshmallow is Black Ink voiced toward the typing
-  in another video the same way, without the shortening.
+  `keymesh-pack tighten`. Marshmallow is MX Red reshaped band by band toward
+  the typing in another video (measured, never copied), with takes for each
+  key shape found there.
 
 Each folder in [`packs/`](packs/) carries its own `LICENSE`.
 

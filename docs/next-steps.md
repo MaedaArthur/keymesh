@@ -12,7 +12,8 @@ Design and history: [`design/2026-11-29-keymesh-design.md`](design/2026-11-29-ke
   Creamy, Thocky, Clacky, Clicky, Quiet. Sources: kbsim (MIT), Mechvibes'
   own Cherry MX packs (MIT, confirmed in mechvibes#120), CC0 recordings from
   Freesound. Feather is MX Red softened; Crisp is MX Black voiced toward a
-  typing video and shortened; Marshmallow is Black Ink voiced toward another.
+  typing video and shortened; Marshmallow is MX Red reshaped band by band toward
+  another.
 - Every key rings about as long as a letter (0.65–1.3×, enforced on load).
 - Steady timing: key-to-sound spread 0.009 ms inside keymesh (was 1.45 ms).
 - Mouse and trackpad clicks (off by default): Mouse Click, Trackpad Click and

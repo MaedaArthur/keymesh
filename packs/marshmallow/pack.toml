@@ -1,14 +1,17 @@
 name = "Marshmallow"
 description = "Soft and round: a gentle thump, no sharp top."
+level_db = 3.0
 
 [press]
-backspace = ["press/BACKSPACE.wav"]
-enter = ["press/ENTER.wav"]
-generic = ["press/GENERIC_R0.wav", "press/GENERIC_R1.wav", "press/GENERIC_R2.wav", "press/GENERIC_R3.wav", "press/GENERIC_R4.wav"]
-space = ["press/SPACE.wav"]
+backspace = ["press/BACKSPACE_R0.wav"]
+enter = ["press/ENTER_R0.wav"]
+generic = ["press/GENERIC_00_R0_C0.wav", "press/GENERIC_01_R1_C0.wav", "press/GENERIC_02_R2_C0.wav", "press/GENERIC_03_R3_C0.wav", "press/GENERIC_04_R4_C0.wav", "press/GENERIC_05_R5_C0.wav", "press/GENERIC_06_R6_C0.wav", "press/GENERIC_07_R7_C0.wav", "press/GENERIC_08_R8_C0.wav", "press/GENERIC_09_R9_C0.wav", "press/GENERIC_10_R10_C0.wav", "press/GENERIC_11_R11_C0.wav", "press/GENERIC_12_R12_C0.wav", "press/GENERIC_13_R13_C0.wav", "press/GENERIC_14_R14_C0.wav", "press/GENERIC_15_R12_C1.wav", "press/GENERIC_16_R2_C2.wav", "press/GENERIC_17_R7_C2.wav", "press/GENERIC_18_R10_C2.wav", "press/GENERIC_19_R1_C3.wav", "press/GENERIC_20_R14_C3.wav", "press/GENERIC_21_R0_C4.wav", "press/GENERIC_22_R3_C4.wav", "press/GENERIC_23_R13_C4.wav", "press/GENERIC_24_R1_C5.wav", "press/GENERIC_25_R14_C5.wav"]
+modifier = ["press/MODIFIER_R0.wav", "press/MODIFIER_R1.wav", "press/MODIFIER_R2.wav", "press/MODIFIER_R3.wav"]
+space = ["press/SPACE_R0.wav"]
 
 [release]
-backspace = ["release/BACKSPACE.wav"]
-enter = ["release/ENTER.wav"]
-generic = ["release/GENERIC.wav"]
-space = ["release/SPACE.wav"]
+backspace = ["release/BACKSPACE_R0.wav"]
+enter = ["release/ENTER_R0.wav"]
+generic = ["release/GENERIC_R0.wav", "release/GENERIC_R1.wav", "release/GENERIC_R2.wav", "release/GENERIC_R3.wav", "release/GENERIC_R4.wav", "release/GENERIC_R5.wav", "release/GENERIC_R6.wav", "release/GENERIC_R7.wav", "release/GENERIC_R8.wav", "release/GENERIC_R9.wav", "release/GENERIC_R10.wav", "release/GENERIC_R11.wav", "release/GENERIC_R12.wav", "release/GENERIC_R13.wav", "release/GENERIC_R14.wav", "release/GENERIC_R15.wav"]
+modifier = ["release/MODIFIER_R0.wav", "release/MODIFIER_R1.wav", "release/MODIFIER_R2.wav", "release/MODIFIER_R3.wav"]
+space = ["release/SPACE_R0.wav"]
